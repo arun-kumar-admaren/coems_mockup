@@ -24,7 +24,7 @@ try {
 // ───────────────────────── state ─────────────────────────
 const S = {
   tab: 'check',
-  ...store.load(),
+  settings: { ...DEFAULT_SETTINGS }, roster: [], history: [], // filled from the database (or the browser) before the first draw
   coems: null, // result of readCoems + fileName + sheets
   pdfs: [], // results of readTimebutlerPdf + fileName
   period: { from: '', to: '' },
@@ -47,7 +47,9 @@ const monthLabel = (ym) => new Date(`${ym}-01T12:00:00Z`).toLocaleString('en-GB'
 
 function persist() {
   if (S.demo) return;
-  if (!store.save(S)) toast('Could not save in this browser. Use "Save backup" on the Settings tab.');
+  store.save(S).then((ok) => {
+    if (!ok) toast(store.mode.kind === 'db' ? 'Could not save to the database. Is the app still running?' : 'Could not save in this browser. Use "Save backup" on the Settings tab.', 7000);
+  });
 }
 function recompute() {
   if (!S.coems || !S.period.from || !S.period.to || S.period.from > S.period.to) { S.result = null; return; }
@@ -490,7 +492,12 @@ function viewSettings() {
       h('label', { class: 'check big' }, h('input', { type: 'checkbox', checked: s.includeToday, onChange: set('includeToday') }), 'Include today in the period (default stops yesterday)')),
       h('div', { class: 'grid2' }, field('A day looks like a day off when this share of a group logged nothing', h('input', { type: 'number', min: 0.3, max: 1, step: 0.05, value: s.suspectShare, onChange: set('suspectShare', Number) })),
         field('…and at least this many people were expected', h('input', { type: 'number', min: 2, max: 50, value: s.suspectMin, onChange: set('suspectMin', Number) })))),
-    card('Backup', h('p', { class: 'muted small' }, 'People, saved checks and settings live in this browser only. Save a backup now and then, and to move to another computer.'),
+    card('Where your data is', store.mode.kind === 'db'
+      ? h('div', { class: 'stack tight' }, h('p', { class: 'small' }, h('strong', {}, 'Database: '), h('code', {}, store.mode.info.dbPath)),
+        h('p', { class: 'small' }, h('strong', {}, 'Daily copies (last 14): '), h('code', {}, store.mode.info.backupsDir)),
+        h('p', { class: 'muted small' }, 'Everything you do is saved there straight away. Copy the database file to move to another computer.'))
+      : h('p', { class: 'muted small' }, 'This page was opened as a file, so people, saved checks and settings live in this browser only. Start the Worklog Checker from its desktop shortcut to keep them in its own database.')),
+    card('Backup', h('p', { class: 'muted small' }, 'A backup file holds the people list, saved checks and settings. It can be restored in either mode.'),
       h('div', { class: 'row-flex wrap' }, btn('Save backup', () => download(`worklog-checker-backup_${today()}.json`, store.backupText(S), 'application/json'), 'primary'), backupIn, btn('Restore backup…', () => backupIn.click()),
         btn('Reset settings', () => { if (confirm('Put all settings back to the defaults? People and saved checks stay.')) update(() => { S.settings = { ...DEFAULT_SETTINGS }; }); }, 'ghost'))));
 }
@@ -503,10 +510,19 @@ function render() {
   const app = document.getElementById('app');
   app.replaceChildren(
     h('header', { class: 'top' }, h('div', { class: 'brand' }, h('span', { class: 'logo' }, '✓'), h('span', {}, 'Worklog Checker')),
+      h('div', { class: 'store-state' },
+        store.mode.kind === 'db' ? chip('● Saved in the database', 'ok', store.mode.info.dbPath) : chip('● Saved in this browser only', 'warn', 'Opened as a file. Use the desktop shortcut to keep data in the database.'),
+        store.mode.kind === 'db' ? btn('Quit', quitApp, 'small ghost', { title: 'Stop the Worklog Checker' }) : null),
       h('nav', { class: 'tabs' }, TABS.map(([id, label]) => h('button', { type: 'button', class: `tab${S.tab === id ? ' on' : ''}`, onClick: () => { S.tab = id; render(); window.scrollTo(0, 0); } }, label,
         id === 'history' ? (awaitingReplies(S.history).length ? chip(String(awaitingReplies(S.history).length), 'warn') : null) : null)))),
     h('main', { class: 'page' }, view));
   window.scrollTo(0, y);
+}
+
+async function quitApp() {
+  if (!confirm('Stop the Worklog Checker? Your data is saved. Start it again from the shortcut.')) return;
+  if (await store.quit()) document.body.replaceChildren(h('div', { class: 'stopped' }, h('h1', {}, 'Worklog Checker has stopped'), h('p', {}, 'Everything is saved. You can close this tab. To use it again, start it from its desktop shortcut.')));
+  else toast('Could not stop it from here. Close its window instead.');
 }
 
 // drop files anywhere on the page
@@ -514,5 +530,6 @@ addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.t
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
 addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); document.body.classList.remove('dragging'); S.tab = 'check'; handleFiles([...e.dataTransfer.files]); } });
 
-window.__wlc = { S, handleFiles, startDemo, recompute, render }; // for testing
+window.__wlc = { S, handleFiles, startDemo, recompute, render, store }; // for testing
+Object.assign(S, await store.init()); // the saved data, from the database or this browser
 render();

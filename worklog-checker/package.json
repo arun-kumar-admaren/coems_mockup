@@ -5,9 +5,13 @@
   "description": "Checks clients' COEMS worklogs against Timebutler leave and writes the reminder messages.",
   "type": "module",
   "scripts": {
+    "app": "node server/main.mjs --open",
+    "start": "node server/main.mjs",
     "build": "node build.mjs",
-    "test": "node --test test/*.test.mjs",
-    "samples": "node scripts/make-samples.mjs"
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
   },
   "devDependencies": {
     "esbuild": "0.25.0",

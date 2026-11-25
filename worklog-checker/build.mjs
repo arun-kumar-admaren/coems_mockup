@@ -11,7 +11,9 @@ const js = await build({
 });
 const css = readFileSync('src/style.css', 'utf8');
 const safe = (s) => s.replace(/<\/(script|style)/gi, '<\\/$1'); // nothing inside may close the tag early
+const icon = `data:image/png;base64,${readFileSync('assets/icon.png').toString('base64')}`; // the tab icon, inside the file
 const html = readFileSync('src/index.template.html', 'utf8')
+  .replace('/*__ICON__*/', () => icon)
   .replace('/*__CSS__*/', () => safe(css))
   .replace('/*__JS__*/', () => safe(js.outputFiles[0].text));
 mkdirSync('dist', { recursive: true });
