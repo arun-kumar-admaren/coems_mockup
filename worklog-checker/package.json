@@ -1,0 +1,17 @@
+{
+  "name": "worklog-checker",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Checks clients' COEMS worklogs against Timebutler leave and writes the reminder messages.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "samples": "node scripts/make-samples.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "pdfjs-dist": "^4.10.38",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

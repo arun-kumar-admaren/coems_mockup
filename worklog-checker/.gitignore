@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Regression test on the real client exports: it names real people and their leave, so it stays on this computer.
+test/october.test.mjs
