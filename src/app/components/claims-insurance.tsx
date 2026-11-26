@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Search, SlidersHorizontal, Menu, Bell, Plus, FileText, ChevronUp, ChevronDown, ChevronsUpDown, Check, Trash2, PlusCircle, X, Info, ShieldCheck, Banknote, FileSpreadsheet, Upload, AlertCircle, ArrowRight, Download, MoreVertical, FileDown, Paperclip, Link as LinkIcon, History, MessageSquare, ClipboardList, Copy, Mail } from "lucide-react";
+import { Search, SlidersHorizontal, Menu, Bell, Plus, FileText, ChevronUp, ChevronDown, ChevronsUpDown, Check, Trash2, PlusCircle, X, Info, ShieldCheck, Banknote, FileSpreadsheet, Upload, AlertCircle, ArrowRight, Download, MoreVertical, FileDown, Paperclip, Link as LinkIcon, History, MessageSquare, ClipboardList, Copy, Mail, Scale } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -38,6 +38,7 @@ import { IncidentsEmbedded } from "./incidents-embedded";
 import { InsuranceClaimsEmbedded } from "./insurance-claims-embedded";
 import { LegalReviewEmbedded } from "./legal-review-embedded";
 import { FinancialsEmbedded } from "./financials-embedded";
+import { LitigationEmbedded } from "./litigation-embedded";
 import { ClaimLookupField } from "./claim-lookup-field";
 import { useVersion } from "../version-context";
 import { ClosureEmbedded, DocumentsChecklist } from "./closure-embedded";
@@ -1126,6 +1127,16 @@ export function ClaimsInsurance() {
                         <Banknote className="w-3.5 h-3.5 mr-2" />
                         Financials
                       </TabsTrigger>
+                      {/* Litigation — Version 2.0 only (Lena, 16.11.2026): always visible, directly after Financials */}
+                      {isV2 && (
+                        <TabsTrigger
+                          value="litigation"
+                          className="flex-1 data-[state=active]:bg-white data-[state=active]:shadow-sm data-[state=active]:text-blue-600 h-9 transition-all text-xs font-medium"
+                        >
+                          <Scale className="w-3.5 h-3.5 mr-2" />
+                          Litigation
+                        </TabsTrigger>
+                      )}
                       <TabsTrigger
                         value="closure"
                         className="flex-1 data-[state=active]:bg-white data-[state=active]:shadow-sm data-[state=active]:text-blue-600 h-9 transition-all text-xs font-medium"
@@ -1991,7 +2002,7 @@ export function ClaimsInsurance() {
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label>Short Title</Label>
-                      <Input value={formData.shortTitle} onChange={(e) => updateField("shortTitle", e.target.value)} placeholder="Short name for the claim" />
+                      <Input value={formData.shortTitle} onChange={(e) => updateField("shortTitle", e.target.value)} placeholder="Short name for the claim" maxLength={100} />
                     </div>
                     <div className="space-y-2">
                       <Label>Time Bar</Label>
@@ -2468,6 +2479,12 @@ export function ClaimsInsurance() {
                   <TabsContent value="financials" className="mt-0 p-0">
                 <FinancialsEmbedded claimId={editingId!} />
               </TabsContent>
+
+              {isV2 && (
+                <TabsContent value="litigation" className="mt-0 p-0">
+                  <LitigationEmbedded claimId={editingId!} />
+                </TabsContent>
+              )}
 
               <TabsContent value="closure" className="mt-0 p-0">
                 <ClosureEmbedded

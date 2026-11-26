@@ -47,7 +47,7 @@
 4. **Short Title**
 
    * A free-text field, in addition to Short Claim Description, which stays mandatory and still fills the Description column of the Claims listing.
-   * Short Title is optional and can stay empty. Its maximum length is to be given by Lena (see Open Points).
+   * Short Title is optional and can stay empty. It holds at most **100 characters**: the field does not accept more.
 
 5. **Time Bar**
 
@@ -110,7 +110,6 @@
 
 #### **Open Points:**
 
-* **Short Title, maximum length:** Lena will give it later. Until then the field is a one-line free text without a limit in this story.
 * **Time Bar flag:** Lena will say how near the date must be (number of days) and how the claim is flagged (badge, colour, listing). Until then this story has only the date field.
 * **Assumptions where Lena gave no rule:** please confirm.
   * The positions in criterion 2 (she gave no positions). The positions follow the New Claim overlay and the Edit overlay as they are on UAT.

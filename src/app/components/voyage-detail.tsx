@@ -1866,7 +1866,7 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Short Title</Label>
-                  <Input value={claimFormData.shortTitle || ""} onChange={(e) => updateClaimField("shortTitle", e.target.value)} placeholder="Short name for the claim" />
+                  <Input value={claimFormData.shortTitle || ""} onChange={(e) => updateClaimField("shortTitle", e.target.value)} placeholder="Short name for the claim" maxLength={100} />
                 </div>
                 <div className="space-y-2">
                   <Label>Time Bar</Label>

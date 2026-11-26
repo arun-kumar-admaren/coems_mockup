@@ -234,6 +234,14 @@ export const BROKERS = [
   "Marine Legal & Insurance",
 ];
 
+// Version 2.0 — the COEMS Offices list, used by the Litigation tab's "Respondent UNITED Company".
+export const OFFICES = [
+  "UHL HQ Chartering",
+  "Admaren HQ Chartering",
+  "UHL Singapore Pte Ltd",
+  "UNITED HEAVY TRANSPORT GmbH – Headquarters",
+];
+
 // Kept in sync with INSURERS_CLUBS ("Insurer / Club") in insurance.tsx.
 export const INSURERS = [
   "Gard P&I",
