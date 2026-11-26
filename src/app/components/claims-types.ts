@@ -104,6 +104,14 @@ export interface Claim {
   remarks: string;
   description: string;
   statusDescription: string;
+  // Version 2.0 — new Overview fields (Lena, 16.11.2026). Related/Recovery links hold claim ids and work both ways.
+  shortTitle?: string;
+  timeBar?: string;
+  consignee?: string;
+  shipper?: string;
+  carrier?: string;
+  relatedClaims?: string[];
+  recoveryClaims?: string[];
   // State flags
   archived: boolean;
   deleted: boolean;
@@ -314,6 +322,13 @@ export const INITIAL_CLAIMS_DATA: Claim[] = [
   {
     id: "1",
     claimNo: "CLM-2024-001",
+    shortTitle: "Container overboard – heavy weather",
+    timeBar: "2027-02-15",
+    consignee: "Nordic Trading AS",
+    shipper: "Baltic Cargo GmbH",
+    carrier: "Hanseatic Lines",
+    relatedClaims: ["2"],
+    recoveryClaims: ["6"],
     claimType: "Cargo",
     typeOfCover: "Extended Contractual Liability (ECL) / Extended Cargo Cover (ECC)",
     priority: "High",
@@ -361,6 +376,7 @@ export const INITIAL_CLAIMS_DATA: Claim[] = [
   {
     id: "2",
     claimNo: "CLM-2024-002",
+    relatedClaims: ["1"],
     claimType: "Particular Average",
     typeOfCover: "Hull and Machinery (H&M)",
     priority: "High",
@@ -550,6 +566,7 @@ export const INITIAL_CLAIMS_DATA: Claim[] = [
   {
     id: "6",
     claimNo: "CLM-2024-006",
+    recoveryClaims: ["1"],
     claimType: "Cargo",
     typeOfCover: "Protection & Indemnity (P&I)",
     priority: "Medium",
@@ -881,3 +898,62 @@ export const INITIAL_CLAIMS_DATA: Claim[] = [
     deleted: false,
   },
 ];
+
+// ─── Related Claim / Recovery Claim links (Version 2.0, Lena 16.11.2026) ─────
+// The links work both ways: when claim A lists claim B, claim B shows claim A in the same
+// field without being edited, and removing the link on either claim removes it on both.
+
+// Called after a claim was saved: brings every OTHER claim in `all` in line with the saved claim's lists.
+export function syncClaimLinks(all: Claim[], saved: Claim): Claim[] {
+  const rel = saved.relatedClaims ?? [];
+  const rec = saved.recoveryClaims ?? [];
+  return all.map((c) => {
+    if (c.id === saved.id) return c;
+    const curRel = c.relatedClaims ?? [];
+    const curRec = c.recoveryClaims ?? [];
+    const wantRel = rel.includes(c.id);
+    const wantRec = rec.includes(c.id);
+    if (curRel.includes(saved.id) === wantRel && curRec.includes(saved.id) === wantRec) return c;
+    return {
+      ...c,
+      relatedClaims: wantRel ? (curRel.includes(saved.id) ? curRel : [...curRel, saved.id]) : curRel.filter((id) => id !== saved.id),
+      recoveryClaims: wantRec ? (curRec.includes(saved.id) ? curRec : [...curRec, saved.id]) : curRec.filter((id) => id !== saved.id),
+    };
+  });
+}
+
+// Adds the reverse side of every link (A lists B → B lists A). Links to claims that no longer exist are dropped.
+export function withTwoWayLinks(list: Claim[]): Claim[] {
+  const ids = new Set(list.map((c) => c.id));
+  const rel = new Map<string, Set<string>>();
+  const rec = new Map<string, Set<string>>();
+  const add = (m: Map<string, Set<string>>, to: string, from: string) => {
+    if (!m.has(to)) m.set(to, new Set());
+    m.get(to)!.add(from);
+  };
+  list.forEach((c) => {
+    (c.relatedClaims ?? []).forEach((id) => add(rel, id, c.id));
+    (c.recoveryClaims ?? []).forEach((id) => add(rec, id, c.id));
+  });
+  return list.map((c) => ({
+    ...c,
+    relatedClaims: Array.from(new Set([...(c.relatedClaims ?? []), ...(rel.get(c.id) ?? [])])).filter((id) => ids.has(id)),
+    recoveryClaims: Array.from(new Set([...(c.recoveryClaims ?? []), ...(rec.get(c.id) ?? [])])).filter((id) => ids.has(id)),
+  }));
+}
+
+// All claims the mockup knows: the seed claims plus the claims created from a Voyage (localStorage), links two-way.
+export function loadAllClaims(): Claim[] {
+  let voyageClaims: Claim[] = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem("voyage-claims") || "[]") as Claim[];
+    const seen = new Set<string>();
+    const initialIds = new Set(INITIAL_CLAIMS_DATA.map((c) => c.id));
+    voyageClaims = raw.filter((c) => {
+      if (seen.has(c.id) || initialIds.has(c.id)) return false;
+      seen.add(c.id);
+      return true;
+    });
+  } catch {}
+  return withTwoWayLinks([...voyageClaims, ...INITIAL_CLAIMS_DATA]);
+}

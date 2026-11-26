@@ -12,7 +12,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { DatePicker } from "./ui/date-picker";
 import { cn } from "./ui/utils";
 import exampleImage from 'figma:asset/6931c210e64628b26cf918b8364d99257fc1fce7.png';
-import { PRIORITY_OPTIONS, VESSELS, ALL_FIXTURES, PORT_AGENTS, CLAIM_TYPES, TYPE_OF_COVER_OPTIONS, TYPE_OF_COVER_TO_CLAIM_TYPES, BROKERS, PIC_LEGAL_OPTIONS, INSURERS, formatClaimNo } from "./claims-types";
+import { PRIORITY_OPTIONS, VESSELS, ALL_FIXTURES, PORT_AGENTS, CLAIM_TYPES, TYPE_OF_COVER_OPTIONS, TYPE_OF_COVER_TO_CLAIM_TYPES, BROKERS, PIC_LEGAL_OPTIONS, INSURERS, formatClaimNo, loadAllClaims, syncClaimLinks } from "./claims-types";
+import { ClaimLookupField } from "./claim-lookup-field";
 import { useVersion } from "../version-context";
 import { ArrivalDepartureReport } from "./arrival-departure-report";
 import { EtaNoticeDialog, SentNoticeDialog } from "./eta-notice-dialog";
@@ -393,8 +394,21 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
     recoveryRightExists: "none",
     recoveryAgainst: "none",
     recoveryRoute: "none",
+    // Version 2.0 — new Overview fields (Lena, 16.11.2026)
+    shortTitle: "",
+    timeBar: "",
+    consignee: "",
+    shipper: "",
+    carrier: "",
+    relatedClaims: [] as string[],
+    recoveryClaims: [] as string[],
   }), [voyage.vessel, voyage.number]);
   const [claimFormData, setClaimFormData] = React.useState(initialClaimFormState);
+  // Every other claim, for the Related Claim / Recovery Claim pickers (refreshed each time the sheet opens)
+  const claimLinkOptions = React.useMemo(
+    () => loadAllClaims().filter((c) => c.id !== editingClaim?.id),
+    [isClaimSheetOpen, editingClaim]
+  );
 
   const openNewClaim = () => {
     setEditingClaim(null);
@@ -405,9 +419,13 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
 
   const openEditClaim = (claim: any) => {
     setEditingClaim(claim);
+    // The Related Claim / Recovery Claim links work both ways, so also show the claims that list this one
+    const linked = loadAllClaims().find((c) => c.id === claim.id);
     setClaimFormData({
       ...claim,
       picLegal: Array.isArray(claim.picLegal) ? claim.picLegal : (claim.picLegal ? [claim.picLegal] : []),
+      relatedClaims: linked?.relatedClaims ?? claim.relatedClaims ?? [],
+      recoveryClaims: linked?.recoveryClaims ?? claim.recoveryClaims ?? [],
     });
     setAdditionalInfoOpen(false);
     setIsClaimSheetOpen(true);
@@ -427,14 +445,17 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
           ? `UHL-CL-${new Date().getFullYear()}-${String(prev.length + 1).padStart(3, "0")}`
           : `CLM-${new Date().getFullYear()}-V${String(prev.length + 1).padStart(2, "0")}`;
       const claim = { ...claimFormData, id: claimId, claimNo };
-      const updated = editingClaim
+      const updated0 = editingClaim
         ? prev.map(c => c.id === editingClaim.id ? claim : c)
         : [claim, ...prev];
+      // Version 2.0: Related Claim / Recovery Claim links are two-way, so the other voyage claims follow this claim's lists
+      const updated = isV2 ? syncClaimLinks(updated0, claim) : updated0;
       // Sync all voyage claims to localStorage (covers both create and edit)
       try {
         const stored: any[] = JSON.parse(localStorage.getItem('voyage-claims') || '[]');
         const idx = stored.findIndex(c => c.id === claim.id);
-        const next = idx >= 0 ? stored.map(c => c.id === claim.id ? claim : c) : [claim, ...stored];
+        const next0 = idx >= 0 ? stored.map(c => c.id === claim.id ? claim : c) : [claim, ...stored];
+        const next = isV2 ? syncClaimLinks(next0, claim) : next0;
         localStorage.setItem('voyage-claims', JSON.stringify(next));
         window.dispatchEvent(new CustomEvent('voyage-claims-updated'));
       } catch {}
@@ -1841,6 +1862,18 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
                 </div>
               </div>
 
+              {/* Short Title + Time Bar — new (Lena, 16.11.2026); Legal-permission users only in the product (no role simulation in the mockup) */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Short Title</Label>
+                  <Input value={claimFormData.shortTitle || ""} onChange={(e) => updateClaimField("shortTitle", e.target.value)} placeholder="Short name for the claim" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Time Bar</Label>
+                  <Input type="date" value={claimFormData.timeBar || ""} onChange={(e) => updateClaimField("timeBar", e.target.value)} />
+                </div>
+              </div>
+
               {/* Short Claim Description */}
               <div className="space-y-2">
                 <Label>Short Claim Description</Label>
@@ -1882,6 +1915,24 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
                 <div className="space-y-2">
                   <Label>Claimant Reference Number</Label>
                   <Input value={claimFormData.claimantReference || ""} onChange={(e) => updateClaimField("claimantReference", e.target.value)} placeholder="e.g. CLM-REF-2024-001" />
+                </div>
+              </div>
+
+              {/* Consignee + Shipper, then Carrier — new free-text fields (Lena, 16.11.2026) */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Consignee</Label>
+                  <Input value={claimFormData.consignee || ""} onChange={(e) => updateClaimField("consignee", e.target.value)} placeholder="Enter consignee" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Shipper</Label>
+                  <Input value={claimFormData.shipper || ""} onChange={(e) => updateClaimField("shipper", e.target.value)} placeholder="Enter shipper" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Carrier</Label>
+                  <Input value={claimFormData.carrier || ""} onChange={(e) => updateClaimField("carrier", e.target.value)} placeholder="Enter carrier" />
                 </div>
               </div>
 
@@ -2077,6 +2128,29 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
                             <SelectItem value="No">No</SelectItem>
                           </SelectContent>
                         </Select>
+                      </div>
+
+                      {/* Recovery Claim + Related Claim — new two-way links to existing claims (Lena, 16.11.2026) */}
+                      <div className="space-y-2">
+                        <Label>Recovery Claim</Label>
+                        <ClaimLookupField
+                          value={claimFormData.recoveryClaims || []}
+                          onChange={(val) => updateClaimField("recoveryClaims", val)}
+                          options={claimLinkOptions}
+                          dropUp
+                        />
+                        <p className="text-[10px] text-gray-400">A claim against another party for the same loss. Always available, shown on both claims.</p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Related Claim</Label>
+                        <ClaimLookupField
+                          value={claimFormData.relatedClaims || []}
+                          onChange={(val) => updateClaimField("relatedClaims", val)}
+                          options={claimLinkOptions}
+                          dropUp
+                        />
+                        <p className="text-[10px] text-gray-400">Other claims from the same event, vessel or time. Shown on every linked claim.</p>
                       </div>
                     </div>
                   </div>

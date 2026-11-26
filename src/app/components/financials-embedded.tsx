@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "./ui/select";
+import { useVersion } from "../version-context";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -34,6 +35,17 @@ interface FinancialsState {
   // Recovery
   recoveryAmount: string;
   recoveryDate: string;
+  // Version 2.0 — new fields (Lena, 16.11.2026): Claim Amount, Insurance Reimbursement, Accounting section
+  claimAmount: string;
+  insuranceReimbursement: string;
+  setUpProvision: string;
+  receivables: string;
+  payables: string;
+  parentCompanyGuarantee: string;
+  performanceBond: string;
+  bankGuarantee: string;
+  otherGuarantee: string;
+  otherGuaranteeDescription: string;
   // Cost Allocation
   costs: CostEntry[];
 }
@@ -125,6 +137,15 @@ function buildSeed(claimId: string): FinancialsState {
       settlementCurrency: "USD",
       recoveryAmount: "95000",
       recoveryDate: "2024-04-15",
+      claimAmount: "170000",
+      insuranceReimbursement: "40000",
+      setUpProvision: "100000",
+      receivables: "95000",
+      payables: "20000",
+      parentCompanyGuarantee: "Yes",
+      bankGuarantee: "No",
+      otherGuarantee: "Yes",
+      otherGuaranteeDescription: "Letter of undertaking issued by the P&I club",
       costs: [
         { id: "c1", accountHead: "Survey Fees", particulars: "Marine survey fees", recoverableBy: "Insurance", invoices: "INV-2024-001", amount: "8500" },
         { id: "c2", accountHead: "Legal Fees", particulars: "Legal & documentation fees", recoverableBy: "Insurance", invoices: "INV-2024-002", amount: "22000" },
@@ -167,6 +188,16 @@ function buildSeed(claimId: string): FinancialsState {
     deductible: String(deductible),
     recoveryAmount: "",
     recoveryDate: "",
+    claimAmount: "",
+    insuranceReimbursement: "",
+    setUpProvision: "",
+    receivables: "",
+    payables: "",
+    parentCompanyGuarantee: "",
+    performanceBond: "",
+    bankGuarantee: "",
+    otherGuarantee: "",
+    otherGuaranteeDescription: "",
     costs: [],
     ...seed,
     claimSize: deriveClaimSize(estimate, deductible),
@@ -235,6 +266,7 @@ interface FinancialsEmbeddedProps {
 }
 
 export function FinancialsEmbedded({ claimId }: FinancialsEmbeddedProps) {
+  const isV2 = useVersion() === "2.0";
   const [state, setState] = useState<FinancialsState>(() => buildSeed(claimId));
 
   const set = (field: keyof FinancialsState, value: any) =>
@@ -257,7 +289,9 @@ export function FinancialsEmbedded({ claimId }: FinancialsEmbeddedProps) {
 
   // Summary calculations
   const total            = settlement + totalCosts;
-  const netExposure      = settlement + totalCosts - recovery;
+  // Version 2.0: Insurance Reimbursement also reduces Net Exposure (not Outstanding Exposure)
+  const insuranceReimb   = isV2 ? (parseFloat(state.insuranceReimbursement) || 0) : 0;
+  const netExposure      = settlement + totalCosts - recovery - insuranceReimb;
   const outstandingExp   = Math.max(0, (settlement + totalCosts) - recovery);
   const recoveryPct      = total > 0 ? (recovery / total) * 100 : 0;
 
@@ -421,7 +455,11 @@ export function FinancialsEmbedded({ claimId }: FinancialsEmbeddedProps) {
           {/* Settlement Amount */}
           <CurrencyInput label="Settlement Amount *" value={state.settlementAmount} onChange={v => set("settlementAmount", v)} required />
 
-          {/* Settlement Currency */}
+          {isV2 ? (
+            /* Version 2.0: Claim Amount (accounting only, USD) takes the cell next to Settlement Amount; Claims has no currency selection */
+            <CurrencyInput label="Claim Amount" value={state.claimAmount} onChange={v => set("claimAmount", v)} placeholder="Actual claim amount" />
+          ) : (
+          /* Settlement Currency */
           <div className="space-y-1.5">
             <Label className="text-xs font-medium text-gray-600">Settlement Currency</Label>
             <Select value={state.settlementCurrency} onValueChange={v => set("settlementCurrency", v)}>
@@ -434,6 +472,7 @@ export function FinancialsEmbedded({ claimId }: FinancialsEmbeddedProps) {
               <p className="text-[10px] text-amber-600">Non-USD currency — daily FX rate applied automatically by system</p>
             )}
           </div>
+          )}
 
         </div>
       </div>
@@ -492,6 +531,10 @@ export function FinancialsEmbedded({ claimId }: FinancialsEmbeddedProps) {
             )}
           </div>
 
+          {isV2 && (
+            <CurrencyInput label="Insurance Reimbursement" value={state.insuranceReimbursement} onChange={v => set("insuranceReimbursement", v)} placeholder="Amount received from insurer" />
+          )}
+
           <ReadonlyField
             label="Outstanding Exposure"
             value={`USD ${fmt(outstandingExp)}`}
@@ -501,6 +544,70 @@ export function FinancialsEmbedded({ claimId }: FinancialsEmbeddedProps) {
 
         </div>
       </div>
+
+      {/* ── Accounting (Version 2.0 only, Lena 16.11.2026) — accounting-only values, USD, not used in any calculation ── */}
+      {isV2 && (
+        <div>
+          <SectionHead title="Accounting" />
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+            <CurrencyInput label="Set up Provision" value={state.setUpProvision} onChange={v => set("setUpProvision", v)} />
+            <CurrencyInput label="Receivables from Third Parties" value={state.receivables} onChange={v => set("receivables", v)} />
+            <CurrencyInput label="Payables to Third Parties" value={state.payables} onChange={v => set("payables", v)} />
+            <div />
+
+            {([
+              ["parentCompanyGuarantee", "Parent Company Guarantee"],
+              ["performanceBond", "Performance Bond"],
+              ["bankGuarantee", "Bank Guarantee"],
+            ] as const).map(([field, label]) => (
+              <div key={field} className="space-y-1.5">
+                <Label className="text-xs font-medium text-gray-600">{label}</Label>
+                <Select value={state[field] || "none"} onValueChange={v => set(field, v === "none" ? "" : v)}>
+                  <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select" /></SelectTrigger>
+                  <SelectContent className="z-[300]">
+                    <SelectItem value="none">Select</SelectItem>
+                    <SelectItem value="Yes">Yes</SelectItem>
+                    <SelectItem value="No">No</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            ))}
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium text-gray-600">Other Guarantee</Label>
+              <Select
+                value={state.otherGuarantee || "none"}
+                onValueChange={v => setState(prev => ({
+                  ...prev,
+                  otherGuarantee: v === "none" ? "" : v,
+                  // The description only exists while Other Guarantee is Yes; it is cleared otherwise
+                  otherGuaranteeDescription: v === "Yes" ? prev.otherGuaranteeDescription : "",
+                }))}
+              >
+                <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="Select" /></SelectTrigger>
+                <SelectContent className="z-[300]">
+                  <SelectItem value="none">Select</SelectItem>
+                  <SelectItem value="Yes">Yes</SelectItem>
+                  <SelectItem value="No">No</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {state.otherGuarantee === "Yes" && (
+              <div className="col-span-2 space-y-1.5">
+                <Label className="text-xs font-medium text-gray-600">Other Guarantee Description</Label>
+                <Textarea
+                  value={state.otherGuaranteeDescription}
+                  onChange={e => set("otherGuaranteeDescription", e.target.value)}
+                  placeholder="Describe the other guarantee..."
+                  maxLength={10000}
+                  className="resize-none min-h-[72px] text-sm"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── 5. Summary ──────────────────────────────────────────────────── */}
       <div>
@@ -524,7 +631,9 @@ export function FinancialsEmbedded({ claimId }: FinancialsEmbeddedProps) {
             <span className={`text-lg font-bold ${netExposure > 0 ? "text-amber-700" : "text-green-700"}`}>
               USD {fmt(netExposure)}
             </span>
-            <p className="text-[10px] text-gray-400 mt-1">Settlement + Costs − Recovery</p>
+            <p className="text-[10px] text-gray-400 mt-1">
+              {isV2 ? "Settlement + Costs − Recovery − Insurance Reimbursement" : "Settlement + Costs − Recovery"}
+            </p>
           </div>
 
           <div className={`border rounded-lg p-4 ${recoveryPct >= 80 ? "bg-green-50/60 border-green-100" : recoveryPct > 0 ? "bg-yellow-50/60 border-yellow-100" : "bg-gray-50 border-gray-200"}`}>

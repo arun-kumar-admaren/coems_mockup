@@ -33,11 +33,12 @@ import {
 } from "./ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { cn } from "./ui/utils";
-import { Claim, ClaimType, ClaimStatus, Priority, RecoverableBy, CostAllocation, INITIAL_CLAIMS_DATA, CLAIM_TYPES, CLAIM_STATUSES, TYPE_OF_COVER_OPTIONS, TYPE_OF_COVER_TO_CLAIM_TYPES, PRIORITY_OPTIONS, RECOVERABLE_BY_OPTIONS, LEGAL_USERS, PIC_LEGAL_OPTIONS, VESSELS, ALL_FIXTURES, VOYAGE_LIST, PORT_AGENTS, INSURERS, BROKERS, formatClaimNo } from "./claims-types";
+import { Claim, ClaimType, ClaimStatus, Priority, RecoverableBy, CostAllocation, syncClaimLinks, withTwoWayLinks, INITIAL_CLAIMS_DATA, CLAIM_TYPES, CLAIM_STATUSES, TYPE_OF_COVER_OPTIONS, TYPE_OF_COVER_TO_CLAIM_TYPES, PRIORITY_OPTIONS, RECOVERABLE_BY_OPTIONS, LEGAL_USERS, PIC_LEGAL_OPTIONS, VESSELS, ALL_FIXTURES, VOYAGE_LIST, PORT_AGENTS, INSURERS, BROKERS, formatClaimNo } from "./claims-types";
 import { IncidentsEmbedded } from "./incidents-embedded";
 import { InsuranceClaimsEmbedded } from "./insurance-claims-embedded";
 import { LegalReviewEmbedded } from "./legal-review-embedded";
 import { FinancialsEmbedded } from "./financials-embedded";
+import { ClaimLookupField } from "./claim-lookup-field";
 import { useVersion } from "../version-context";
 import { ClosureEmbedded, DocumentsChecklist } from "./closure-embedded";
 
@@ -237,6 +238,14 @@ const INITIAL_FORM_DATA = {
   requiredAssistanceRemarks: "",
   representativeOfClaimantPresent: "",
   portAgent: "none",
+  // Version 2.0 — new Overview fields (Lena, 16.11.2026)
+  shortTitle: "",
+  timeBar: "",
+  consignee: "",
+  shipper: "",
+  carrier: "",
+  relatedClaims: [] as string[],
+  recoveryClaims: [] as string[],
 };
 
 export function ClaimsInsurance() {
@@ -249,7 +258,7 @@ export function ClaimsInsurance() {
       const voyageClaims = raw.filter(c => { if (seen.has(c.id)) return false; seen.add(c.id); return true; });
       const initialIds = new Set(INITIAL_CLAIMS_DATA.map(c => c.id));
       const newOnes = voyageClaims.filter(c => !initialIds.has(c.id));
-      return newOnes.length > 0 ? [...newOnes, ...INITIAL_CLAIMS_DATA] : INITIAL_CLAIMS_DATA;
+      return withTwoWayLinks(newOnes.length > 0 ? [...newOnes, ...INITIAL_CLAIMS_DATA] : INITIAL_CLAIMS_DATA);
     } catch {
       return INITIAL_CLAIMS_DATA;
     }
@@ -266,7 +275,7 @@ export function ClaimsInsurance() {
         const initialIds = new Set(INITIAL_CLAIMS_DATA.map(c => c.id));
         const nonInitial = voyageClaims.filter(c => !initialIds.has(c.id));
         // Replace all voyage-created claims with the fresh localStorage snapshot; keep INITIAL_CLAIMS_DATA
-        setClaims([...nonInitial, ...INITIAL_CLAIMS_DATA]);
+        setClaims(withTwoWayLinks([...nonInitial, ...INITIAL_CLAIMS_DATA]));
       } catch {}
     };
     window.addEventListener('voyage-claims-updated', onVoyageClaims);
@@ -397,6 +406,13 @@ export function ClaimsInsurance() {
       longitude: claim.longitude || "",
       ...(claim as any),
       relatedFixtures: (claim as any).relatedFixtures || [],
+      shortTitle: claim.shortTitle || "",
+      timeBar: claim.timeBar || "",
+      consignee: claim.consignee || "",
+      shipper: claim.shipper || "",
+      carrier: claim.carrier || "",
+      relatedClaims: claim.relatedClaims || [],
+      recoveryClaims: claim.recoveryClaims || [],
     } as any);
     setEditingId(claim.id);
     setEditParties((claim as any).externalParties || SEED_PARTIES[claim.id] || []);
@@ -492,13 +508,20 @@ export function ClaimsInsurance() {
       createdDate: (formData as any).createdDate || new Date().toISOString().split("T")[0],
       archived: (formData as any).archived ?? false,
       deleted: false,
+      shortTitle: formData.shortTitle,
+      timeBar: formData.timeBar,
+      consignee: formData.consignee,
+      shipper: formData.shipper,
+      carrier: formData.carrier,
+      relatedClaims: formData.relatedClaims,
+      recoveryClaims: formData.recoveryClaims,
     };
 
-    if (editingId) {
-      setClaims(claims.map((c) => (c.id === editingId ? claimToSave : c)));
-    } else {
-      setClaims([...claims, claimToSave]);
-    }
+    const nextClaims = editingId
+      ? claims.map((c) => (c.id === editingId ? claimToSave : c))
+      : [...claims, claimToSave];
+    // Version 2.0: Related Claim / Recovery Claim links are two-way
+    setClaims(isV2 ? syncClaimLinks(nextClaims, claimToSave) : nextClaims);
 
     setIsSheetOpen(false);
   };
@@ -506,7 +529,16 @@ export function ClaimsInsurance() {
   const handleDelete = () => {
     if (editingId) {
       if (window.confirm("Are you sure you want to delete this claim?")) {
-        setClaims(claims.filter((c) => c.id !== editingId));
+        // A deleted claim also loses its Related Claim / Recovery Claim links on other claims
+        setClaims(
+          claims
+            .filter((c) => c.id !== editingId)
+            .map((c) => ({
+              ...c,
+              relatedClaims: (c.relatedClaims ?? []).filter((id) => id !== editingId),
+              recoveryClaims: (c.recoveryClaims ?? []).filter((id) => id !== editingId),
+            }))
+        );
         setIsSheetOpen(false);
       }
     }
@@ -1955,6 +1987,18 @@ export function ClaimsInsurance() {
                     </div>
                   </div>
 
+                  {/* Short Title + Time Bar — new (Lena, 16.11.2026); Legal-permission users only in the product (no role simulation in the mockup) */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Short Title</Label>
+                      <Input value={formData.shortTitle} onChange={(e) => updateField("shortTitle", e.target.value)} placeholder="Short name for the claim" />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Time Bar</Label>
+                      <Input type="date" value={formData.timeBar} onChange={(e) => updateField("timeBar", e.target.value)} />
+                    </div>
+                  </div>
+
                   {/* Short Claim Description */}
                   <div className="space-y-2">
                     <Label>Short Claim Description</Label>
@@ -1996,6 +2040,24 @@ export function ClaimsInsurance() {
                     <div className="space-y-2">
                       <Label>Claimant Reference Number</Label>
                       <Input value={formData.claimantReference} onChange={(e) => updateField("claimantReference", e.target.value)} placeholder="e.g. CLM-REF-2024-001" />
+                    </div>
+                  </div>
+
+                  {/* Consignee + Shipper, then Carrier — new free-text fields (Lena, 16.11.2026) */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Consignee</Label>
+                      <Input value={formData.consignee} onChange={(e) => updateField("consignee", e.target.value)} placeholder="Enter consignee" />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Shipper</Label>
+                      <Input value={formData.shipper} onChange={(e) => updateField("shipper", e.target.value)} placeholder="Enter shipper" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label>Carrier</Label>
+                      <Input value={formData.carrier} onChange={(e) => updateField("carrier", e.target.value)} placeholder="Enter carrier" />
                     </div>
                   </div>
 
@@ -2230,6 +2292,27 @@ export function ClaimsInsurance() {
                                 <SelectItem value="No">No</SelectItem>
                               </SelectContent>
                             </Select>
+                          </div>
+
+                          {/* Recovery Claim + Related Claim — new two-way links to existing claims (Lena, 16.11.2026) */}
+                          <div className="space-y-2">
+                            <Label>Recovery Claim</Label>
+                            <ClaimLookupField
+                              value={formData.recoveryClaims || []}
+                              onChange={(val) => updateField("recoveryClaims", val)}
+                              options={claims.filter((c) => c.id !== editingId && !c.deleted)}
+                            />
+                            <p className="text-[10px] text-gray-400">A claim against another party for the same loss. Always available, shown on both claims.</p>
+                          </div>
+
+                          <div className="space-y-2">
+                            <Label>Related Claim</Label>
+                            <ClaimLookupField
+                              value={formData.relatedClaims || []}
+                              onChange={(val) => updateField("relatedClaims", val)}
+                              options={claims.filter((c) => c.id !== editingId && !c.deleted)}
+                            />
+                            <p className="text-[10px] text-gray-400">Other claims from the same event, vessel or time. Shown on every linked claim.</p>
                           </div>
                         </div>
 
