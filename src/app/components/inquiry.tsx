@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { Search, Plus, MoreVertical, ChevronLeft, ChevronRight, MessageSquare, LayoutGrid } from "lucide-react";
 import { Input } from "./ui/input";
 import { InquiryDetail } from "./inquiry-detail";
+import { InquiryAddOverlay } from "./inquiry-add-overlay";
+import { useVersion } from "../version-context";
 
 // Mock data based on the screenshot
 const mockData = [
@@ -30,6 +32,9 @@ export function Inquiry() {
   const [activeTypeFilter, setActiveTypeFilter] = useState("Inquiry");
   const [activeStatusFilter, setActiveStatusFilter] = useState("List");
   const [selectedInquiry, setSelectedInquiry] = useState<any>(null);
+  // v2.0: the New Inquiry overlay with "Suggested Port Expenses" (v1.0 keeps the button as it was).
+  const isV2 = useVersion() === "2.0";
+  const [showAddOverlay, setShowAddOverlay] = useState(false);
 
   return (
     <div className="flex flex-col h-full bg-white relative">
@@ -102,7 +107,10 @@ export function Inquiry() {
             ))}
           </div>
 
-          <button className="bg-[#fde047] hover:bg-[#facc15] text-gray-900 px-4 py-1.5 rounded-md text-sm font-medium shadow-sm transition-colors">
+          <button
+            onClick={() => isV2 && setShowAddOverlay(true)}
+            className="bg-[#fde047] hover:bg-[#facc15] text-gray-900 px-4 py-1.5 rounded-md text-sm font-medium shadow-sm transition-colors"
+          >
             New Inquiry
           </button>
 
@@ -184,6 +192,9 @@ export function Inquiry() {
       <button className="absolute bottom-16 right-6 bg-slate-500 hover:bg-slate-600 text-white p-3 rounded-md shadow-lg transition-transform hover:scale-105 active:scale-95">
         <MessageSquare className="size-5" fill="currentColor" />
       </button>
+
+      {/* Add Overlay (v2.0) */}
+      {isV2 && showAddOverlay && <InquiryAddOverlay onClose={() => setShowAddOverlay(false)} />}
 
       {/* Detail Overlay */}
       {selectedInquiry && (
