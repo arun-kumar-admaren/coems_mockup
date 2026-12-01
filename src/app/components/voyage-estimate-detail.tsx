@@ -1,8 +1,11 @@
 import { useState } from "react";
 import {
   X, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Maximize2,
-  MoreVertical, Download, List, Settings,
+  MoreVertical, Download, List, Settings, Receipt,
 } from "lucide-react";
+import { useVersion } from "../version-context";
+import { DaDeskPanel } from "./da-desk-panel";
+import { DaPortCall, INITIAL_DA_CALLS, STATUS_CHIP, fmtUsd, pdaTotal } from "./da-desk-data";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -341,11 +344,58 @@ function PortCallsTable() {
   );
 }
 
-function PortIncomeExpensePanel() {
+// v2.0 only: DA Desk entry point and read-only DA Desk values on the Port tab
+interface DaDeskPortProps {
+  firm: boolean;
+  calls: DaPortCall[];
+  onOpen: () => void;
+}
+
+function DaDeskValue({ port, calls }: { port: string; calls: DaPortCall[] }) {
+  const forPort = calls.filter((c) => c.created && c.port === port);
+  if (forPort.length === 0) return <span className="text-gray-300">—</span>;
+  const approved = forPort.filter((c) => c.status === "PDA approved" && c.approvedAgentId);
+  if (approved.length > 0) {
+    const sum = approved.reduce((s, c) => s + pdaTotal(c.approvedAgentId!), 0);
+    return <span className="font-semibold text-blue-900">$ {fmtUsd(sum)}</span>;
+  }
+  const status = forPort[0].status;
+  return <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_CHIP[status]}`}>{status}</span>;
+}
+
+function PortIncomeExpensePanel({ daDesk }: { daDesk?: DaDeskPortProps }) {
   const [activeTab, setActiveTab] = useState<"Port" | "Cargo" | "Voyage" | "Emission">("Port");
+  const createdCount = daDesk ? daDesk.calls.filter((c) => c.created).length : 0;
   return (
     <div className="h-full flex flex-col overflow-hidden">
       <div className="flex items-center gap-4 px-3 py-2 border-b border-gray-200 flex-shrink-0 text-[12px]">
+        {daDesk && activeTab === "Port" && (
+          <div className="order-last ml-auto flex items-center gap-2">
+            {daDesk.firm ? (
+              <button
+                onClick={daDesk.onOpen}
+                className="inline-flex items-center gap-1.5 rounded border border-blue-800 bg-white px-2.5 py-1 text-[12px] font-semibold text-blue-800 hover:bg-blue-50"
+              >
+                <Receipt className="size-3.5" />
+                DA Desk
+                <span className="rounded-full bg-blue-100 px-2 text-[11px] font-semibold">
+                  {createdCount} port call{createdCount === 1 ? "" : "s"}
+                </span>
+              </button>
+            ) : (
+              <>
+                <span className="text-[11px] text-gray-500">Available when the estimate is Firm</span>
+                <button
+                  disabled
+                  className="inline-flex cursor-not-allowed items-center gap-1.5 rounded border border-gray-300 bg-gray-100 px-2.5 py-1 text-[12px] font-semibold text-gray-500"
+                >
+                  <Receipt className="size-3.5" />
+                  DA Desk
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {(["Port", "Cargo", "Voyage", "Emission"] as const).map((t) => (
           <button
             key={t}
@@ -360,11 +410,18 @@ function PortIncomeExpensePanel() {
       </div>
       <div className="flex-1 overflow-y-auto p-3">
         {activeTab === "Port" ? (
+          <>
+          {daDesk && (
+            <p className="mb-2 text-[11px] text-gray-500">
+              DA Desk values are read-only and sit beside the estimate lines; they do not overwrite them.
+            </p>
+          )}
           <table className="w-full text-[12px]">
             <thead>
               <tr className="text-left text-gray-400 border-b border-gray-200">
                 <th className="pb-1.5 font-medium">Port</th>
                 <th className="pb-1.5 font-medium text-right">Amount</th>
+                {daDesk && <th className="pb-1.5 pl-3 font-medium text-right text-blue-900 bg-blue-50/60">DA Desk · Agreed</th>}
               </tr>
             </thead>
             <tbody>
@@ -372,10 +429,16 @@ function PortIncomeExpensePanel() {
                 <tr key={row.port} className="border-b border-gray-50">
                   <td className="py-2 text-blue-700 font-medium">{row.port}</td>
                   <td className="py-2 text-right text-gray-700">Subtotal &nbsp; {row.amount}</td>
+                  {daDesk && (
+                    <td className="py-2 pl-3 text-right bg-blue-50/60">
+                      <DaDeskValue port={row.port} calls={daDesk.calls} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+          </>
         ) : (
           <div className="flex flex-col items-center justify-center text-center py-16">
             <List className="size-6 text-gray-300 mb-2" />
@@ -390,6 +453,11 @@ function PortIncomeExpensePanel() {
 // ─── Main export ────────────────────────────────────────────────────────────
 
 export function VoyageEstimateDetail({ estimate, onClose }: VoyageEstimateDetailProps) {
+  // v2.0 only: estimate status dropdown + DA Desk (enabled when the estimate is Firm)
+  const isV2 = useVersion() === "2.0";
+  const [status, setStatus] = useState<"Preplanning" | "Firm">("Firm");
+  const [daCalls, setDaCalls] = useState<DaPortCall[]>(INITIAL_DA_CALLS);
+  const [daOpen, setDaOpen] = useState(false);
   return (
     <>
       <div className="fixed inset-0 bg-black/40 z-[300]" onClick={onClose} />
@@ -424,7 +492,21 @@ export function VoyageEstimateDetail({ estimate, onClose }: VoyageEstimateDetail
           <FieldGroup label="Estimate Name">{estimate.name}</FieldGroup>
           <FieldGroup label="Vessel">{estimate.vessel}</FieldGroup>
           <FieldGroup label="Start Date">17/05/2027</FieldGroup>
-          <FieldGroup label="Status">Preplanning</FieldGroup>
+          {isV2 ? (
+            <label className="flex flex-col min-w-0">
+              <span className="text-[10px] text-gray-400">Status</span>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as "Preplanning" | "Firm")}
+                className="text-[13px] text-gray-800 font-medium bg-white border border-gray-300 rounded px-1 py-0.5"
+              >
+                <option value="Preplanning">Preplanning</option>
+                <option value="Firm">Firm</option>
+              </select>
+            </label>
+          ) : (
+            <FieldGroup label="Status">Preplanning</FieldGroup>
+          )}
           <FieldGroup label="Previous Voyage">STE 2602</FieldGroup>
           <FieldGroup label="EU ETS">$ 110</FieldGroup>
           <FieldGroup label="Running Cost">$ 5,400</FieldGroup>
@@ -455,10 +537,13 @@ export function VoyageEstimateDetail({ estimate, onClose }: VoyageEstimateDetail
             <PortCallsTable />
           </div>
           <div className="overflow-hidden">
-            <PortIncomeExpensePanel />
+            <PortIncomeExpensePanel
+              daDesk={isV2 ? { firm: status === "Firm", calls: daCalls, onOpen: () => setDaOpen(true) } : undefined}
+            />
           </div>
         </div>
       </div>
+      {isV2 && daOpen && <DaDeskPanel calls={daCalls} onChange={setDaCalls} onClose={() => setDaOpen(false)} />}
     </>
   );
 }
