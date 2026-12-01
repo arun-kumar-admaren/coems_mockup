@@ -11,6 +11,8 @@ import { DaPortCall, INITIAL_DA_CALLS, STATUS_CHIP, fmtUsd, pdaTotal } from "./d
 
 interface VoyageEstimateDetailProps {
   estimate: { number: string; name: string; vessel: string };
+  /** v2.0 only: the status the estimate starts with (the Voyage Estimate menu passes its own). Default Firm. */
+  initialStatus?: "Preplanning" | "Firm";
   onClose: () => void;
 }
 
@@ -452,10 +454,10 @@ function PortIncomeExpensePanel({ daDesk }: { daDesk?: DaDeskPortProps }) {
 
 // ─── Main export ────────────────────────────────────────────────────────────
 
-export function VoyageEstimateDetail({ estimate, onClose }: VoyageEstimateDetailProps) {
+export function VoyageEstimateDetail({ estimate, initialStatus = "Firm", onClose }: VoyageEstimateDetailProps) {
   // v2.0 only: estimate status dropdown + DA Desk (enabled when the estimate is Firm)
   const isV2 = useVersion() === "2.0";
-  const [status, setStatus] = useState<"Preplanning" | "Firm">("Firm");
+  const [status, setStatus] = useState<"Preplanning" | "Firm">(initialStatus);
   const [daCalls, setDaCalls] = useState<DaPortCall[]>(INITIAL_DA_CALLS);
   const [daOpen, setDaOpen] = useState(false);
   return (

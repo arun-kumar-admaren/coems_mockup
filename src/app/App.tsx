@@ -10,6 +10,7 @@ import { Legal } from "./components/legal";
 import { Fixtures } from "./components/fixtures";
 import { Reports } from "./components/reports";
 import { PositionList } from "./components/position-list";
+import { VoyageEstimate } from "./components/voyage-estimate";
 import { SmartInbox } from "./components/smart-inbox";
 import { Settings } from "./components/settings";
 import { EmailAccountEntry, DEFAULT_EMAIL_ACCOUNTS } from "./components/settings-integrations";
@@ -27,6 +28,7 @@ export type NavigationItem =
   | "voyage"
   | "voyage-v2"
   | "position-list"
+  | "voyage-estimate"
   | "inquiry"
   | "smart-inbox"
   | "legal"
@@ -55,6 +57,8 @@ export default function App() {
         : v === "1.0" && s === "reports" ? "fixture-reports"
         // v2.0 only: the Position List (ETA notice entry point) does not exist in v1.0
         : v === "1.0" && s === "position-list" ? "voyage"
+        // v2.0 only: the Voyage Estimate menu (with the DA Desk) does not exist in v1.0
+        : v === "1.0" && s === "voyage-estimate" ? "voyage"
         : s
     );
   };
@@ -82,6 +86,8 @@ export default function App() {
         return <Voyage version="v2" />;
       case "position-list":
         return <PositionList />;
+      case "voyage-estimate":
+        return <VoyageEstimate />;
       case "inquiry":
         return <Inquiry />;
       case "smart-inbox":
