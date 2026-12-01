@@ -460,14 +460,21 @@ export function VoyageEstimateDetail({ estimate, onClose }: VoyageEstimateDetail
   const [daOpen, setDaOpen] = useState(false);
   return (
     <>
-      <div className="fixed inset-0 bg-black/40 z-[300]" onClick={onClose} />
-      <div className="fixed inset-4 lg:inset-10 bg-white rounded-lg shadow-2xl z-[310] flex flex-col overflow-hidden">
+      {/* v1.0: pop-up over a dimmed page. v2.0: full page in the content area (sidebar stays visible), like Voyage. */}
+      {!isV2 && <div className="fixed inset-0 bg-black/40 z-[300]" onClick={onClose} />}
+      <div
+        className={
+          isV2
+            ? "fixed inset-y-0 left-64 right-0 bg-white z-[310] flex flex-col overflow-hidden"
+            : "fixed inset-4 lg:inset-10 bg-white rounded-lg shadow-2xl z-[310] flex flex-col overflow-hidden"
+        }
+      >
         {/* Tab bar */}
         <div className="flex items-center border-b border-gray-200 bg-gray-50 text-[12.5px] flex-shrink-0 overflow-x-auto">
           <button onClick={onClose} title="Close" className="px-3 py-2.5 text-gray-400 hover:text-gray-700 flex-shrink-0">
             <X className="size-3.5" />
           </button>
-          <button className="px-3 py-2.5 text-gray-500 border-r border-gray-200 whitespace-nowrap flex-shrink-0">All Estimates</button>
+          <button onClick={isV2 ? onClose : undefined} className="px-3 py-2.5 text-gray-500 hover:text-gray-900 border-r border-gray-200 whitespace-nowrap flex-shrink-0">All Estimates</button>
           <button className="p-1.5 text-gray-400 hover:text-gray-600 flex-shrink-0"><ChevronLeft className="size-3.5" /></button>
           {OPEN_TABS.map((t) => {
             const active = t === estimate.number;
@@ -475,7 +482,9 @@ export function VoyageEstimateDetail({ estimate, onClose }: VoyageEstimateDetail
               <div
                 key={t}
                 className={`flex items-center gap-1.5 px-3 py-2.5 border-r border-gray-200 whitespace-nowrap flex-shrink-0 ${
-                  active ? "bg-white text-gray-900 font-medium" : "text-gray-500 hover:bg-gray-100"
+                  active
+                    ? `bg-white text-gray-900 font-medium${isV2 ? " border-b-2 border-b-[#ffd700]" : ""}`
+                    : "text-gray-500 hover:bg-gray-100"
                 }`}
               >
                 {t}
