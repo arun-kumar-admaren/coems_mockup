@@ -162,7 +162,7 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
   };
 
   const timeText = plannedDays === null ? "None" : `${Math.floor(plannedDays)}d ${Math.round((plannedDays % 1) * 24)}h 0m`;
-  const daysWord = op === "L" ? "Loading Days" : op === "D" ? "Discharge Days" : "Bunkering Days";
+  const daysWord = op === "L" ? "Loading Days" : "Discharge Days";
 
   return (
     <div className="border border-gray-200 rounded mb-3">
@@ -188,19 +188,17 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
                 required={!card.port}
               />
             </Field>
-            <Field label={op === "L" ? "Loading Terms" : op === "D" ? "Discharge Term" : "Bunkering Terms"}>
-              <UnderlineSelect value="" placeholder={op === "L" ? "Loading Terms" : op === "D" ? "Discharge Term" : "Bunkering Terms"} options={["FIOS", "FILO", "Liner terms"]} />
+            <Field label={op === "L" ? "Loading Terms" : "Discharge Term"}>
+              <UnderlineSelect value="" placeholder={op === "L" ? "Loading Terms" : "Discharge Term"} options={["FIOS", "FILO", "Liner terms"]} />
             </Field>
           </div>
 
-          {op !== "B" && (
-            <div className="grid grid-cols-4 gap-x-6 mt-4">
-              <UnderlineInput placeholder="Unit/Number" suffix="nos" />
-              <UnderlineInput placeholder="Total Volume" suffix="cbm" required={op === "L"} />
-              <UnderlineInput placeholder="Total Weight" suffix="mts" required={op === "L"} />
-              <UnderlineInput placeholder="Freight Ton" suffix="frts" />
-            </div>
-          )}
+          <div className="grid grid-cols-4 gap-x-6 mt-4">
+            <UnderlineInput placeholder="Unit/Number" suffix="nos" />
+            <UnderlineInput placeholder="Total Volume" suffix="cbm" required={op === "L"} />
+            <UnderlineInput placeholder="Total Weight" suffix="mts" required={op === "L"} />
+            <UnderlineInput placeholder="Freight Ton" suffix="frts" />
+          </div>
 
           {card.port && (
             <>
@@ -331,7 +329,6 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
   const [vesselType, setVesselType] = useState("");
   const [loading, setLoading] = useState<PortCard[]>([newCard()]);
   const [discharge, setDischarge] = useState<PortCard[]>([newCard()]);
-  const [bunkering, setBunkering] = useState<PortCard[]>([]);
   const [addedFields, setAddedFields] = useState<string[]>([]);
   const [fieldsMenuOpen, setFieldsMenuOpen] = useState(false);
   const fieldsMenuRef = useRef<HTMLDivElement>(null);
@@ -363,7 +360,6 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
     op: Operation,
     list: PortCard[],
     set: (v: PortCard[]) => void,
-    note?: string,
   ) => (
     <>
       <SectionTitle
@@ -374,9 +370,7 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
         }
       >
         {title}
-        {note && <span className="ml-2 text-[10px] font-normal text-gray-400">{note}</span>}
       </SectionTitle>
-      {list.length === 0 && <div className="text-[12px] text-gray-400 mb-2">No bunkering stop added.</div>}
       {list.map((card) => (
         <PortCardView
           key={card.id}
@@ -489,7 +483,6 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
 
             {section("Port of Loading", "L", loading, setLoading)}
             {section("Port of Discharge", "D", discharge, setDischarge)}
-            {section("Bunkering Stops", "B", bunkering, setBunkering, "new in v2.0 (assumed)")}
 
             <SectionTitle>Cargo Measurement Summary</SectionTitle>
             <div className="text-[12px] text-gray-400 border-b border-gray-300 pb-6">Cargo Description</div>
