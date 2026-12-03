@@ -1,18 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X, Plus, Trash2, ChevronUp, ChevronDown, CalendarDays } from "lucide-react";
-import {
-  SAMPLE_PORTS,
-  VESSEL_TYPES,
-  getSuggestion,
-  trackSuggestion,
-  type Operation,
-  type SuggestionRow,
-} from "./port-expense-suggestion";
+import { SAMPLE_PORTS, VESSEL_TYPES, type Operation, type SuggestionRow } from "./port-expense-suggestion";
 import {
   PortExpenseSuggestionLines,
   PortExpenseSuggestionToggle,
   type PickedSuggestion,
 } from "./port-expense-suggestion-list";
+import { usePortExpenseSuggestion } from "./use-port-expense-suggestion";
 
 // "New Inquiry from Email" overlay of the Inquiry module, laid out like the UAT add overlay. Only the parts needed to
 // show "Suggested Port Expenses" are interactive (ports, planned port days, intended vessel type, the Rate cell of the
@@ -140,22 +134,15 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
   const days = card.plannedDays.trim() === "" ? null : Number(card.plannedDays);
   const plannedDays = days !== null && Number.isFinite(days) && days > 0 ? days : null;
 
-  // The suggestion is worked out again whenever the port, the operation, the vessel type or the planned port days change.
-  const suggestion = useMemo(
-    () => (card.port ? getSuggestion({ port: card.port, op, vesselType, plannedDays }) : null),
-    [card.port, op, vesselType, plannedDays],
-  );
-
   // The 3 suggestion lines sit under the Port Expenses line. They are shown by default as soon as a suggestion exists,
   // hidden once the user selects one, and shown again whenever the yellow info icon is clicked.
-  const [expanded, setExpanded] = useState(true);
-  const iconRef = useRef<HTMLButtonElement>(null);
-  const hasSuggestion = suggestion !== null;
-  const hadSuggestion = useRef(hasSuggestion);
-  useEffect(() => {
-    if (hasSuggestion && !hadSuggestion.current) setExpanded(true);
-    hadSuggestion.current = hasSuggestion;
-  }, [hasSuggestion]);
+  const { suggestion, expanded, setExpanded, iconRef, toggle: toggleSuggestions, used } = usePortExpenseSuggestion({
+    port: card.port,
+    op,
+    vesselType,
+    plannedDays,
+    inquiryRef,
+  });
 
   const selectPort = (name: string) => {
     onChange({ ...card, port: name, lines: name ? (card.lines.length ? card.lines : defaultLines()) : [] });
@@ -168,36 +155,10 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
 
   const removeLine = (id: number) => onChange({ ...card, lines: card.lines.filter((l) => l.id !== id) });
 
-  const toggleSuggestions = () => {
-    if (!expanded) {
-      trackSuggestion({
-        event: "list_opened",
-        inquiry: inquiryRef,
-        port: card.port,
-        operation: op,
-        vesselType,
-        plannedDays,
-      });
-    }
-    setExpanded((v) => !v);
-  };
-
   const applyRow = (line: Line, row: SuggestionRow) => {
     // Only Select on a line fills the Rate. Qty stays 1 and the Amount follows from Rate x Qty. The 3 lines then close.
     setLine(line.id, { rate: String(row.amount), qty: "1", picked: { key: row.key, amount: row.amount } });
-    setExpanded(false);
-    window.setTimeout(() => iconRef.current?.focus(), 0);
-    trackSuggestion({
-      event: "row_used",
-      inquiry: inquiryRef,
-      port: card.port,
-      operation: op,
-      vesselType,
-      plannedDays,
-      option: row.key === "typical" ? "Typical" : row.key === "high" ? "High" : "Last call",
-      suggestedAmount: row.amount,
-      rateEntered: row.amount,
-    });
+    used(row);
   };
 
   const timeText = plannedDays === null ? "None" : `${Math.floor(plannedDays)}d ${Math.round((plannedDays % 1) * 24)}h 0m`;
@@ -359,13 +320,40 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
   );
 }
 
+// The optional fields of the Add Fields list. Intended Vessel Type is NOT in this list any more (v2.0): it is always
+// shown, as the first field of the Chartering section, because the Suggested Port Expenses depend on it.
+const OPTIONAL_FIELDS = ["Commission", "Cargo Description", "Cargo Dimensions", "Intended Vessel", "Port of Loading", "Port of Discharge"];
+// Port of Loading / Discharge are already on the form; choosing them adds one more port card (shown red, as in UAT).
+const ALWAYS_LISTED = ["Port of Loading", "Port of Discharge"];
+
 export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [vesselType, setVesselType] = useState("");
   const [loading, setLoading] = useState<PortCard[]>([newCard()]);
   const [discharge, setDischarge] = useState<PortCard[]>([newCard()]);
   const [bunkering, setBunkering] = useState<PortCard[]>([]);
+  const [addedFields, setAddedFields] = useState<string[]>([]);
+  const [fieldsMenuOpen, setFieldsMenuOpen] = useState(false);
+  const fieldsMenuRef = useRef<HTMLDivElement>(null);
   const inquiryRef = "New inquiry (unsaved)";
+
+  useEffect(() => {
+    if (!fieldsMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!fieldsMenuRef.current?.contains(e.target as Node)) setFieldsMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [fieldsMenuOpen]);
+
+  const pickField = (name: string) => {
+    if (name === "Port of Loading") setLoading((list) => [...list, newCard()]);
+    else if (name === "Port of Discharge") setDischarge((list) => [...list, newCard()]);
+    else setAddedFields((list) => (list.includes(name) ? list : [...list, name]));
+    setFieldsMenuOpen(false);
+  };
+  const has = (name: string) => addedFields.includes(name);
+  const listedFields = OPTIONAL_FIELDS.filter((f) => ALWAYS_LISTED.includes(f) || !has(f));
 
   const update = (list: PortCard[], set: (v: PortCard[]) => void, card: PortCard) =>
     set(list.map((c) => (c.id === card.id ? card : c)));
@@ -435,9 +423,34 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
         {/* Right: form */}
         <div className="flex-1 min-w-0 flex flex-col bg-white">
           <div className="flex justify-end px-4 py-2 border-b border-gray-100 shrink-0">
-            <button type="button" className="flex items-center gap-1.5 bg-[#fde047] hover:bg-[#facc15] text-gray-900 px-3 py-1.5 rounded text-[12px] font-medium">
-              <Plus className="size-3.5" /> Add Fields
-            </button>
+            <div className="relative" ref={fieldsMenuRef}>
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={fieldsMenuOpen}
+                onClick={() => setFieldsMenuOpen((v) => !v)}
+                className="flex items-center gap-1.5 bg-[#fde047] hover:bg-[#facc15] text-gray-900 px-3 py-1.5 rounded text-[12px] font-medium"
+              >
+                <Plus className="size-3.5" /> Add Fields
+              </button>
+              {fieldsMenuOpen && (
+                <ul role="menu" aria-label="Add Fields" className="absolute right-0 top-full mt-2 w-56 bg-white rounded shadow-[0_4px_20px_rgba(0,0,0,0.18)] py-2 z-30">
+                  {listedFields.map((f) => (
+                    <li key={f} role="none">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => pickField(f)}
+                        className={`w-full text-left px-4 py-1.5 text-[12px] hover:bg-gray-100 ${ALWAYS_LISTED.includes(f) ? "text-red-600" : "text-gray-600"}`}
+                      >
+                        {f}
+                      </button>
+                    </li>
+                  ))}
+                  {listedFields.length === 0 && <li className="px-4 py-1.5 text-[12px] text-gray-400">All fields added</li>}
+                </ul>
+              )}
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto px-4 pb-16">
@@ -447,6 +460,7 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
               <UnderlineSelect value="" placeholder="Cargo Category" options={["Project cargo", "Breakbulk", "Bulk"]} required />
               <UnderlineSelect value="" placeholder="Cargo Subcategory" options={["Wind energy", "Oil and gas"]} />
               <UnderlineInput placeholder="Cargo Name *" required />
+              {has("Cargo Description") && <UnderlineInput placeholder="Cargo Description" />}
               <Field label="Base Currency"><UnderlineSelect value="US Dollar" placeholder="" options={["US Dollar", "Euro"]} /></Field>
               <Field label="Conversion Rate As On">
                 <div className="flex items-center border-b border-gray-300 py-1 text-[13px] text-gray-800 justify-between">
@@ -462,6 +476,17 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
               <UnderlineSelect value="" placeholder="Broker" options={[]} />
             </div>
 
+            {has("Commission") && (
+              <>
+                <SectionTitle>Commissions</SectionTitle>
+                <div className="grid grid-cols-3 gap-x-6 border border-gray-200 rounded p-3">
+                  <Field label="Choose Type"><UnderlineSelect value="HQ" placeholder="" options={["HQ", "Broker"]} /></Field>
+                  <Field label="Choose Name"><UnderlineSelect value="Management Fee" placeholder="" options={["Management Fee", "Address Commission"]} /></Field>
+                  <Field label="Add Rate *"><UnderlineInput value="5" suffix="%" /></Field>
+                </div>
+              </>
+            )}
+
             {section("Port of Loading", "L", loading, setLoading)}
             {section("Port of Discharge", "D", discharge, setDischarge)}
             {section("Bunkering Stops", "B", bunkering, setBunkering, "new in v2.0 (assumed)")}
@@ -475,11 +500,25 @@ export function InquiryAddOverlay({ onClose }: { onClose: () => void }) {
               <UnderlineInput placeholder="Freight Ton" suffix="frts" />
             </div>
 
-            <SectionTitle>Chartering</SectionTitle>
+            {has("Cargo Dimensions") && (
+              <>
+                <SectionTitle>Cargo Dimensions</SectionTitle>
+                <button type="button" className="w-full py-2 bg-gray-100 hover:bg-gray-200 text-[12px] text-gray-800 font-medium rounded">
+                  Add Cargo Dimensions
+                </button>
+              </>
+            )}
+
+            <SectionTitle>
+              Chartering
+              <span className="ml-2 text-[10px] font-normal text-gray-400">Intended Vessel Type is always shown (no longer in Add Fields) - v2.0</span>
+            </SectionTitle>
             <div className="space-y-4">
-              {/* The intended vessel type decides which past calls the suggestion uses. */}
+              {/* Always shown, first field of Chartering: the intended vessel type decides which past calls the suggestion uses. */}
               <UnderlineSelect value={vesselType} onChange={setVesselType} placeholder="Intended Vessel Type" options={VESSEL_TYPES} />
-              <UnderlineSelect value="" placeholder="Intended Vessel" options={["ADM ATLAS", "ADM BOREAS", "ADM GALENA"]} />
+              {has("Intended Vessel") && (
+                <UnderlineSelect value="" placeholder="Intended Vessel" options={["ADM ATLAS", "ADM BOREAS", "ADM GALENA"]} />
+              )}
               <Field label="Assigned Office"><div className="border-b border-gray-300 py-1 text-[13px] text-gray-800">Demo Shipping GmbH – Headquarters</div></Field>
             </div>
           </div>

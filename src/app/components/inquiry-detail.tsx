@@ -7,6 +7,8 @@ import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { DatePicker } from "./ui/date-picker";
 import { Label } from "./ui/label";
 import { LegalReviewEmbedded } from "./legal-review-embedded";
+import { useVersion } from "../version-context";
+import { AccountingTabV2, CharteringTabV2, PortCallsTabV2, useInquiryEditModel } from "./inquiry-detail-v2-tabs";
 
 interface InquiryDetailProps {
   inquiry: any;
@@ -16,6 +18,11 @@ interface InquiryDetailProps {
 
 export function InquiryDetail({ inquiry, onClose, defaultTab = "Cargo" }: InquiryDetailProps) {
   const [activeTab, setActiveTab] = useState(defaultTab);
+  // v2.0: Chartering, Port Calls and Accounting tabs (Suggested Port Expenses). They share one small model so the vessel
+  // type, port days and Port Expenses lines of this Inquiry are the same in all three tabs.
+  const isV2 = useVersion() === "2.0";
+  const inquiryRef = inquiry?.cargoNumber ?? "CR-2026-272";
+  const editApi = useInquiryEditModel(inquiryRef);
 
   const tabs = [
     "Cargo", "Chartering", "Client", "Port Calls", "Voyage", "General Details", "Accounting", "Indications", "Voyage Estimates", "Legal Review"
@@ -337,6 +344,21 @@ export function InquiryDetail({ inquiry, onClose, defaultTab = "Cargo" }: Inquir
               </div>
 
             </div>
+          )}
+
+          {/* v2.0 tabs stay mounted (only hidden) so the open / closed state of the suggestion lines survives a tab switch */}
+          {isV2 && (
+            <>
+              <div hidden={activeTab !== "Chartering"}>
+                <CharteringTabV2 api={editApi} />
+              </div>
+              <div hidden={activeTab !== "Port Calls"}>
+                <PortCallsTabV2 api={editApi} />
+              </div>
+              <div hidden={activeTab !== "Accounting"}>
+                <AccountingTabV2 api={editApi} inquiryRef={inquiryRef} />
+              </div>
+            </>
           )}
 
           {/* Tab Content - Legal Review */}

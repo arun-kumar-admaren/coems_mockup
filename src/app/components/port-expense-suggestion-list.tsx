@@ -46,13 +46,20 @@ interface LinesProps {
   suggestion: Suggestion;
   picked?: PickedSuggestion;
   onSelect: (row: SuggestionRow) => void;
+  // "add": the Income/Expense table of the add overlay (Account Head, Particulars, Terms, Rate, Qty, Amount, x).
+  // "accounting": the Accounting Details table of the edit overlay. Its first column (Cost Category, the port) is a
+  // merged cell that already covers these rows, so the rows start at Account Head and the Rate column is further right.
+  layout?: "add" | "accounting";
 }
 
 // The suggestion lines, as table rows to be placed directly under the Port Expenses line of the Income/Expense table:
 // a slim heading row, then Typical (Median), High (P80) and Last Call. Each line: name, info icon with the
 // justification, amount, and Select (or the "Current selection" badge).
-export function PortExpenseSuggestionLines({ suggestion, picked, onSelect }: LinesProps) {
+export function PortExpenseSuggestionLines({ suggestion, picked, onSelect, layout = "add" }: LinesProps) {
   const accent = "shadow-[inset_3px_0_0_#facc15]";
+  // Columns in front of the Rate column / after it (the same 7 columns in both layouts).
+  const labelSpan = layout === "add" ? 3 : 4;
+  const trailingSpan = layout === "add" ? 3 : 2;
   return (
     <>
       <tr className="bg-yellow-50">
@@ -94,7 +101,7 @@ export function PortExpenseSuggestionLines({ suggestion, picked, onSelect }: Lin
         const changed = isPicked && picked.amount !== row.amount;
         return (
           <tr key={row.key} className="bg-yellow-50/60 border-b border-yellow-100">
-            <td colSpan={3} className={`py-1.5 pl-6 pr-2 ${accent}`}>
+            <td colSpan={labelSpan} className={`py-1.5 pl-6 pr-2 ${accent}`}>
               <div className="flex items-center gap-1.5">
                 <span className="text-gray-800 font-medium">{row.name}</span>
                 <JustificationInfo row={row} />
@@ -106,7 +113,7 @@ export function PortExpenseSuggestionLines({ suggestion, picked, onSelect }: Lin
               )}
             </td>
             <td className="py-1.5 px-2 text-right text-gray-900 font-semibold tabular-nums">{money(row.amount)}</td>
-            <td colSpan={3} className="py-1.5 px-2">
+            <td colSpan={trailingSpan} className="py-1.5 px-2">
               <div className="flex items-center justify-end gap-2">
                 {isPicked && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-medium whitespace-nowrap">
