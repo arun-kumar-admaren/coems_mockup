@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { X, Plus, Trash2, ChevronUp, ChevronDown, CalendarDays } from "lucide-react";
 import {
   SAMPLE_PORTS,
@@ -8,7 +8,11 @@ import {
   type Operation,
   type SuggestionRow,
 } from "./port-expense-suggestion";
-import { PortExpenseSuggestionTrigger } from "./port-expense-suggestion-list";
+import {
+  PortExpenseSuggestionLines,
+  PortExpenseSuggestionToggle,
+  type PickedSuggestion,
+} from "./port-expense-suggestion-list";
 
 // "New Inquiry from Email" overlay of the Inquiry module, laid out like the UAT add overlay. Only the parts needed to
 // show "Suggested Port Expenses" are interactive (ports, planned port days, intended vessel type, the Rate cell of the
@@ -19,6 +23,7 @@ interface Line {
   head: string;
   rate: string;
   qty: string;
+  picked?: PickedSuggestion; // the suggestion line selected last on the Port Expenses line ("Current selection")
 }
 
 interface PortCard {
@@ -141,17 +146,47 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
     [card.port, op, vesselType, plannedDays],
   );
 
-  const selectPort = (name: string) =>
+  // The 3 suggestion lines sit under the Port Expenses line. They are shown by default as soon as a suggestion exists,
+  // hidden once the user selects one, and shown again whenever the yellow info icon is clicked.
+  const [expanded, setExpanded] = useState(true);
+  const iconRef = useRef<HTMLButtonElement>(null);
+  const hasSuggestion = suggestion !== null;
+  const hadSuggestion = useRef(hasSuggestion);
+  useEffect(() => {
+    if (hasSuggestion && !hadSuggestion.current) setExpanded(true);
+    hadSuggestion.current = hasSuggestion;
+  }, [hasSuggestion]);
+
+  const selectPort = (name: string) => {
     onChange({ ...card, port: name, lines: name ? (card.lines.length ? card.lines : defaultLines()) : [] });
+    // A new port is a new decision: the 3 lines of that port are shown.
+    if (name) setExpanded(true);
+  };
 
   const setLine = (id: number, patch: Partial<Line>) =>
     onChange({ ...card, lines: card.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
 
   const removeLine = (id: number) => onChange({ ...card, lines: card.lines.filter((l) => l.id !== id) });
 
-  const useRow = (line: Line, row: SuggestionRow) => {
-    // Only a click on a row fills the Rate. Qty stays 1 and the Amount follows from Rate x Qty.
-    setLine(line.id, { rate: String(row.amount), qty: "1" });
+  const toggleSuggestions = () => {
+    if (!expanded) {
+      trackSuggestion({
+        event: "list_opened",
+        inquiry: inquiryRef,
+        port: card.port,
+        operation: op,
+        vesselType,
+        plannedDays,
+      });
+    }
+    setExpanded((v) => !v);
+  };
+
+  const applyRow = (line: Line, row: SuggestionRow) => {
+    // Only Select on a line fills the Rate. Qty stays 1 and the Amount follows from Rate x Qty. The 3 lines then close.
+    setLine(line.id, { rate: String(row.amount), qty: "1", picked: { key: row.key, amount: row.amount } });
+    setExpanded(false);
+    window.setTimeout(() => iconRef.current?.focus(), 0);
     trackSuggestion({
       event: "row_used",
       inquiry: inquiryRef,
@@ -258,7 +293,8 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
                     const qty = Number(line.qty) || 0;
                     const isPortExpenses = line.head === "Port Expenses";
                     return (
-                      <tr key={line.id} className="border-b border-gray-100">
+                      <React.Fragment key={line.id}>
+                      <tr className="border-b border-gray-100">
                         <td className="py-1.5 px-2 text-gray-800">{line.head}</td>
                         <td className="py-1.5 px-2 text-gray-800">{line.head}</td>
                         <td className="py-1.5 px-2 text-gray-800">Lumpsum</td>
@@ -266,25 +302,13 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
                           <div className="flex items-center justify-end gap-1.5">
                             {/* The yellow icon is only on the Port Expenses line, and only when a suggestion exists. */}
                             {isPortExpenses && suggestion && (
-                              <PortExpenseSuggestionTrigger
-                                suggestion={suggestion}
-                                onOpen={() =>
-                                  trackSuggestion({
-                                    event: "list_opened",
-                                    inquiry: inquiryRef,
-                                    port: card.port,
-                                    operation: op,
-                                    vesselType,
-                                    plannedDays,
-                                  })
-                                }
-                                onSelect={(row) => useRow(line, row)}
-                              />
+                              <PortExpenseSuggestionToggle ref={iconRef} expanded={expanded} onToggle={toggleSuggestions} />
                             )}
                             <input
                               aria-label={`${line.head} rate`}
                               value={line.rate}
-                              onChange={(e) => setLine(line.id, { rate: e.target.value.replace(/[^0-9.]/g, "") })}
+                              // Typing a Rate by hand means it is no longer one of the 3 suggestion lines.
+                              onChange={(e) => setLine(line.id, { rate: e.target.value.replace(/[^0-9.]/g, ""), picked: undefined })}
                               placeholder="0"
                               className="w-24 text-right bg-transparent outline-none placeholder:text-gray-800 text-gray-800"
                             />
@@ -305,6 +329,15 @@ function PortCardView({ title, op, card, vesselType, inquiryRef, onChange, onRem
                           </button>
                         </td>
                       </tr>
+                      {/* The 3 suggestion lines, directly under the Port Expenses line. */}
+                      {isPortExpenses && suggestion && expanded && (
+                        <PortExpenseSuggestionLines
+                          suggestion={suggestion}
+                          picked={line.picked}
+                          onSelect={(row) => applyRow(line, row)}
+                        />
+                      )}
+                      </React.Fragment>
                     );
                   })}
                   <tr>

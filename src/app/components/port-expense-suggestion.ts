@@ -170,10 +170,9 @@ export type SuggestionMode = "normal" | "long" | "gap" | "curve";
 
 export interface SuggestionRow {
   key: "typical" | "high" | "last";
-  name: string;
+  name: string; // "Port Expense - Typical (Median)"
   amount: number;
-  detail: string;
-  meta?: string;
+  justification: string[]; // how this figure was worked out, one short sentence each (shown behind the info icon)
 }
 
 export interface Suggestion {
@@ -181,8 +180,8 @@ export interface Suggestion {
   mode: SuggestionMode;
   confidence: Confidence;
   rangeText: string;
-  rows: SuggestionRow[];
-  explanation: string;
+  basis: string; // "9 past calls · 1.0-5.0 days · Jun 2024 - Jul 2026 · UHL F900 Ecolifter vessels (all types)"
+  rows: SuggestionRow[]; // always the 3 lines: Typical (median), High (P80), Last call
   warning?: string;
   suggestedAmounts: { typical: number; high: number; last: number };
   calls: number;
@@ -221,7 +220,7 @@ function monthLabel(iso: string): string {
 
 function dayLabel(iso: string): string {
   const [y, m, d] = iso.split("-");
-  return `${d} ${MONTHS[Number(m) - 1]} ${y}`;
+  return `${Number(d)} ${MONTHS[Number(m) - 1]} ${y}`;
 }
 
 function findEntry(port: string, op: Operation, vesselType: string): { entry: Entry; scopeLabel: string } | null {
@@ -252,7 +251,6 @@ export function getSuggestion(req: SuggestionRequest): Suggestion | null {
   let periodTo = entry.normal.periodTo;
   let confidence = entry.normal.confidence;
   let extraSentence = "";
-  let adjustedDays: number | null = null;
 
   if (entry.long && days !== null && days >= LONG_STAY_DAYS) {
     // Point 33: a long planned stay uses only the long-stay calls.
@@ -281,7 +279,6 @@ export function getSuggestion(req: SuggestionRequest): Suggestion | null {
     low = typical * c.lowFactor;
     high = typical * c.highFactor;
     if (days !== null) {
-      adjustedDays = days;
       extraSentence = `Adjusted for the planned stay of ${Number.isInteger(days) ? days : dayText(days)} days.`;
     }
   }
@@ -303,27 +300,6 @@ export function getSuggestion(req: SuggestionRequest): Suggestion | null {
   const stale = monthsBetween(entry.last.dateISO, REFERENCE_DATE) > 18;
   const lastMonth = monthLabel(entry.last.dateISO);
 
-  // Point 42: the explanation is built from fixed text.
-  const sentences: string[] = [];
-  if (n <= 2) {
-    sentences.push(
-      `Based on only ${n} past ${opWord} call${n === 1 ? "" : "s"} at ${req.port} by ${scopeLabel} (last bill ${money(lastR)}). Treat this as a rough guide.`,
-    );
-  } else if (mode === "gap") {
-    sentences.push(
-      `No past calls at ${req.port} had a stay between ${entry.normalMaxDays} and ${LONG_STAY_DAYS} days, so this is halfway between normal-stay and long-stay calls. Range ${money(lowR)} to ${money(highR)}. Low confidence.`,
-    );
-  } else if (mode === "long") {
-    sentences.push(
-      `Based on the ${n} past ${opWord} calls at ${req.port} with stays of ${LONG_STAY_DAYS} days or more, by ${scopeLabel}. Typical range ${money(lowR)} to ${money(highR)}.`,
-    );
-  } else {
-    sentences.push(`Typical Port Expenses for ${n} past ${opWord} calls at ${req.port} by ${scopeLabel}; recent calls count more.`);
-    if (extraSentence) sentences.push(extraSentence);
-    sentences.push(`Range ${money(lowR)} to ${money(highR)}. Last call ${lastMonth}: ${money(lastR)}.`);
-  }
-  if (stale) sentences.push(`Based on older data (last call ${lastMonth}).`);
-
   const daysText =
     daysMin === null || daysMax === null
       ? "port days not recorded"
@@ -331,36 +307,65 @@ export function getSuggestion(req: SuggestionRequest): Suggestion | null {
         ? `${dayText(daysMin)} days`
         : `${dayText(daysMin)}-${dayText(daysMax)} days`;
   const periodText = periodFrom === periodTo ? periodFrom : `${periodFrom} - ${periodTo}`;
-  const meta = `${n} past call${n === 1 ? "" : "s"} · ${daysText} · ${periodText} · ${scopeLabel}`;
+  const basis = `${n} past call${n === 1 ? "" : "s"} · ${daysText} · ${periodText} · ${scopeLabel}`;
 
-  const typicalDetail =
-    mode === "gap"
-      ? "Halfway between normal-stay and long-stay calls"
-      : mode === "long"
-        ? `Middle of ${n} past ${opWord} calls at ${req.port} with stays of ${LONG_STAY_DAYS} days or more`
-        : `Middle of ${n} past ${opWord} call${n === 1 ? "" : "s"} at ${req.port}${adjustedDays !== null ? ", adjusted for the planned stay" : ""}`;
+  // The justification of each of the 3 lines is built from fixed text (the info icon on the line shows it).
+  const callWord = `${n} past ${opWord} call${n === 1 ? "" : "s"}`;
+  const olderNote = stale ? `Based on older data (last call ${lastMonth}).` : null;
+  const roundNote = (value: number) =>
+    `Rounded to the nearest ${value >= 10000 ? "$100" : value >= 1000 ? "$50" : "$10"}.`;
 
-  const rows: SuggestionRow[] = [
-    { key: "typical", name: "Typical (median)", amount: typicalR, detail: typicalDetail, meta },
-    { key: "high", name: "High (P80)", amount: highR, detail: "8 in 10 similar past calls cost this or less", meta },
-  ];
-  // Point 15: the Last call row is left out when it equals the Typical amount.
-  if (lastR !== typicalR) {
-    rows.push({
-      key: "last",
-      name: "Last call",
-      amount: lastR,
-      detail: `${entry.last.voyage} - ${entry.last.vessel} - ${dayLabel(entry.last.dateISO)} - ${entry.last.days !== null ? `${dayText(entry.last.days)} days` : "port days not recorded"}`,
-    });
+  const typicalWhy: string[] = [];
+  if (n <= 2) {
+    typicalWhy.push(`Based on only ${callWord} at ${req.port} by ${scopeLabel} (last bill ${money(lastR)}). Treat this as a rough guide.`);
+  } else if (mode === "gap") {
+    typicalWhy.push(
+      `No past calls at ${req.port} had a stay between ${entry.normalMaxDays} and ${LONG_STAY_DAYS} days, so this is halfway between the normal-stay and long-stay calls. Low confidence.`,
+    );
+  } else if (mode === "long") {
+    typicalWhy.push(`Median (middle value) of the ${callWord} at ${req.port} with stays of ${LONG_STAY_DAYS} days or more, by ${scopeLabel}.`);
+  } else {
+    typicalWhy.push(`Median (middle value) of ${callWord} at ${req.port} by ${scopeLabel}; recent calls count more.`);
+    if (extraSentence) typicalWhy.push(extraSentence);
   }
+  if (olderNote) typicalWhy.push(olderNote);
+  typicalWhy.push(roundNote(typical));
+
+  const highWhy: string[] = [];
+  if (mode === "gap") {
+    highWhy.push(`Upper end of the long-stay calls at ${req.port}: 8 in 10 of them cost this or less (80th percentile, P80).`);
+  } else if (mode === "long") {
+    highWhy.push(`80th percentile (P80) of the ${callWord} with stays of ${LONG_STAY_DAYS} days or more: 8 in 10 of them cost this or less.`);
+  } else {
+    highWhy.push(`80th percentile (P80) of the same ${callWord}: 8 in 10 of them cost this or less. Use it for a cautious estimate.`);
+    if (extraSentence) highWhy.push(extraSentence);
+  }
+  if (n <= 2) highWhy.push(`Only ${n} past call${n === 1 ? "" : "s"} to go on, so treat this as a rough guide.`);
+  if (olderNote) highWhy.push(olderNote);
+  highWhy.push(roundNote(high));
+
+  const lastDays = entry.last.days !== null ? `${dayText(entry.last.days)} days` : "port days not recorded";
+  const lastWhy: string[] = [
+    `Final bill of the most recent ${opWord} call at ${req.port} by ${scopeLabel}: ${entry.last.vessel}, voyage ${entry.last.voyage}, ${dayLabel(entry.last.dateISO)}, ${lastDays}.`,
+    "It is the actual amount of that one call and is not adjusted for the planned stay.",
+  ];
+  if (olderNote) lastWhy.push(olderNote);
+  lastWhy.push(roundNote(entry.last.amount));
+
+  // The 3 lines are always shown, in this order (the Last call line is kept even when it equals the Typical amount).
+  const rows: SuggestionRow[] = [
+    { key: "typical", name: "Port Expense - Typical (Median)", amount: typicalR, justification: typicalWhy },
+    { key: "high", name: "Port Expense - High (P80)", amount: highR, justification: highWhy },
+    { key: "last", name: "Port Expense - Last Call", amount: lastR, justification: lastWhy },
+  ];
 
   return {
     title: `${req.port} - ${OPERATION_LABEL[req.op]}`,
     mode,
     confidence,
     rangeText: `Typical range ${money(lowR)} - ${money(highR)}`,
+    basis,
     rows,
-    explanation: sentences.join(" "),
     warning,
     suggestedAmounts: { typical: typicalR, high: highR, last: lastR },
     calls: n,
