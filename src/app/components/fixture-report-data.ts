@@ -93,7 +93,27 @@ function convertAmount(amount: number, from: string, to: string, onDate: string 
 export const ADDED_COLS: Col[] = [
   { name: "CONVERTED GROSS FREIGHT", type: "num", added: true },
   { name: "CONVERTED MANAGEMENT FEE", type: "num", added: true },
+  // Not in the export (it only holds record IDs): each is the total of the fixture's Additional Income / Additional Expense entries
+  { name: "ADDITIONAL INCOME", type: "num", added: true },
+  { name: "ADDITIONAL EXPENSE", type: "num", added: true },
+  // The same two totals converted to the report's Convert to currency at the fixture's own conversion date (like the converted freight)
+  { name: "CONVERTED ADDITIONAL INCOME", type: "num", added: true },
+  { name: "CONVERTED ADDITIONAL EXPENSE", type: "num", added: true },
 ];
+
+/**
+ * Mockup only. The sample export has no Additional Income / Expense amounts (every cell is []), so these are made-up totals,
+ * the same for a given fixture every time. The real report adds up the fixture's saved entries, in the fixture's own currency.
+ * A fixture with no entry of that kind gets null (a blank cell). The expense total is a negative number (decided 2026-12-03).
+ */
+function sampleAdditionalTotal(fixtureNo: string, kind: "income" | "expense", hasFreight: boolean): number | null {
+  if (!hasFreight) return null;
+  let h = kind === "income" ? 7 : 13;
+  for (let i = 0; i < fixtureNo.length; i++) h = (h * 31 + fixtureNo.charCodeAt(i)) % 100003;
+  if (h % 100 >= (kind === "income" ? 55 : 45)) return null; // about half of the fixtures have no entry of this kind
+  const total = 500 + (h % 24) * 500; // 500 to 12,000 in steps of 500
+  return kind === "expense" ? -total : total;
+}
 
 /** Left out of the table for now: they hold several comma separated values in one cell, which charts and pivots cannot use. */
 export const LEFT_OUT_COLS = ["PORT OF LOADING", "PORT OF DISCHARGE", "COMMISSIONS"];
@@ -174,6 +194,14 @@ export function buildTable(rows: Row[], p: ReportParams): { rows: Row[]; missing
     const on = conversionDate(r);
     o["CONVERTED GROSS FREIGHT"] = convertAmount(r["GROSS FREIGHT"] as number, r["CURRENCY"] as string, p.currency, on);
     o["CONVERTED MANAGEMENT FEE"] = convertAmount(r["MANAGEMENT FEE"] as number, r["CURRENCY"] as string, p.currency, on);
+    // One total per fixture: all its Additional Income entries, and all its Additional Expense entries
+    const hasFreight = typeof r["GROSS FREIGHT"] === "number" && (r["GROSS FREIGHT"] as number) > 0;
+    const addIncome = sampleAdditionalTotal(String(r["NUMBER"]), "income", hasFreight);
+    const addExpense = sampleAdditionalTotal(String(r["NUMBER"]), "expense", hasFreight);
+    o["ADDITIONAL INCOME"] = addIncome;
+    o["ADDITIONAL EXPENSE"] = addExpense;
+    o["CONVERTED ADDITIONAL INCOME"] = addIncome == null ? null : convertAmount(addIncome, r["CURRENCY"] as string, p.currency, on);
+    o["CONVERTED ADDITIONAL EXPENSE"] = addExpense == null ? null : convertAmount(addExpense, r["CURRENCY"] as string, p.currency, on);
     out.push(o);
   }
   return { rows: out, missing };
