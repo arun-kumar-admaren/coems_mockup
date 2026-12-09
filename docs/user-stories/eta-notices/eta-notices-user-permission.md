@@ -1,6 +1,6 @@
-# ETA Notices - User Permission
+# Settings - Implement New Checkbox - "ETA Notices"
 
-COEMS id:
+COEMS id: COEMS-24975
 
 USER Story:
 
@@ -28,4 +28,11 @@ acceptance criteria:
 
 6. The system should enforce this restriction across all entry points where ETA Notices are available.
 
-7. The access should depend only on the "ETA Notices" checkbox. The user's Role or Designation should not be considered.
+7. The access to the ETA Notices functionality should depend only on the "ETA Notices" checkbox. The user's Role or Designation should not be considered for the access. The Role is used only to decide who can change the checkbox, as described in point 8.
+
+8. Who can check and uncheck the "ETA Notices" checkbox
+
+   * The "ETA Notices" checkbox should be enabled for checking and unchecking only for the users whose Role is Admin or Super Admin. This applies to the User Add overlay and the User Edit overlay.
+   * For all other users, the "ETA Notices" checkbox should be visible but disabled. They should not be able to check or uncheck it.
+   * The disabled checkbox should show the value that is set for the user, checked or unchecked.
+   * The restriction should be enforced by the system, not only on the screen. A change of the "ETA Notices" checkbox by a user who is not an Admin or a Super Admin should not be saved.

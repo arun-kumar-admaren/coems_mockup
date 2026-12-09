@@ -2,53 +2,76 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ETA Notices - User Permission</title>
+<title>Settings - Implement New Checkbox - &quot;ETA Notices&quot;</title>
 <style>
   body { font-family: Calibri, Arial, sans-serif; font-size: 16px; line-height: 1.5; max-width: 860px; margin: 24px auto; color: #1a1a1a; }
   h1 { font-size: 24px; font-weight: 400; margin: 0 0 16px; }
   ol > li { margin: 14px 0 0; }
   ul { margin: 6px 0 0; }
   li li { margin: 2px 0; }
+  pre.tpl { background: #f6f6f6; border: 1px solid #dddddd; padding: 8px 12px; font-family: Calibri, Arial, sans-serif; font-size: 15px; white-space: pre-wrap; margin: 6px 0; }
 </style>
 </head>
 <body>
 
-<h1>ETA Notices - User Permission</h1>
+<h1>Settings - Implement New Checkbox - &quot;ETA Notices&quot;</h1>
 
-<p>COEMS id:</p>
+<p>COEMS id: COEMS-24975</p>
 
 <p>USER Story:</p>
 
 <p>As a user,<br>
-I want to assign an "ETA Notices" permission to users<br>
+I want to assign an &quot;ETA Notices&quot; permission to users<br>
 So that only authorized users can access the ETA Notices functionality, while others do not see it.</p>
 
 <p>acceptance criteria:</p>
 
 <ol>
-  <li>A new checkbox field named "ETA Notices" should be available next to the "Legal" checkbox, under the "HSE" checkbox, in the User Add overlay in the settings page.</li>
+  <li>A new checkbox field named "ETA Notices" should be available next to the "Legal" checkbox, under the "HSE" checkbox, in the User Add overlay in the settings page.
+  </li>
 
-  <li>The "ETA Notices" checkbox should also be available in the User Edit overlay.</li>
+  <li>The "ETA Notices" checkbox should also be available in the User Edit overlay.
+  </li>
 
-  <li>The "ETA Notices" checkbox should be optional and unchecked by default.</li>
+  <li>The "ETA Notices" checkbox should be optional and unchecked by default.
+  </li>
 
   <li>When the "ETA Notices" checkbox is enabled for a user:
-    <ul>
-      <li>The user should be able to see the ETA Notices options and buttons wherever they are available.</li>
-      <li>The user should be able to create, preview, edit and send ETA notices.</li>
-    </ul>
+  <ul>
+    <li>The user should be able to see the ETA Notices options and buttons wherever they are available.
+    </li>
+    <li>The user should be able to create, preview, edit and send ETA notices.
+    </li>
+  </ul>
   </li>
 
   <li>When the "ETA Notices" checkbox is NOT enabled for a user:
-    <ul>
-      <li>The user should not see the ETA Notices options and buttons anywhere.</li>
-      <li>The user should not be able to create, preview, edit or send ETA notices.</li>
-    </ul>
+  <ul>
+    <li>The user should not see the ETA Notices options and buttons anywhere.
+    </li>
+    <li>The user should not be able to create, preview, edit or send ETA notices.
+    </li>
+  </ul>
   </li>
 
-  <li>The system should enforce this restriction across all entry points where ETA Notices are available.</li>
+  <li>The system should enforce this restriction across all entry points where ETA Notices are available.
+  </li>
 
-  <li>The access should depend only on the "ETA Notices" checkbox. The user's Role or Designation should not be considered.</li>
+  <li>The access to the ETA Notices functionality should depend only on the "ETA Notices" checkbox. The user's Role or Designation should not be considered for the access. The Role is used only to decide who can change the checkbox, as described in point 8.
+  </li>
+
+  <li>Who can check and uncheck the "ETA Notices" checkbox
+  <ul>
+    <li>The "ETA Notices" checkbox should be enabled for checking and unchecking only for the users whose Role is Admin or Super Admin. This applies to the User Add overlay and the User Edit overlay.
+    </li>
+    <li>For all other users, the "ETA Notices" checkbox should be visible but disabled. They should not be able to check or uncheck it.
+    </li>
+    <li>The disabled checkbox should show the value that is set for the user, checked or unchecked.
+    </li>
+    <li>The restriction should be enforced by the system, not only on the screen. A change of the "ETA Notices" checkbox by a user who is not an Admin or a Super Admin should not be saved.
+    </li>
+  </ul>
+  </li>
 </ol>
 
 </body>
