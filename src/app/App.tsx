@@ -13,6 +13,7 @@ import { PositionList } from "./components/position-list";
 import { VoyageEstimate } from "./components/voyage-estimate";
 import { SmartInbox } from "./components/smart-inbox";
 import { Settings } from "./components/settings";
+import { PortAgency } from "./components/port-agency";
 import { EmailAccountEntry, DEFAULT_EMAIL_ACCOUNTS } from "./components/settings-integrations";
 import { INITIAL_DATA, Incident } from "./components/hseq-types";
 import { AppVersion, VersionProvider } from "./version-context";
@@ -73,6 +74,8 @@ export default function App() {
   }, []);
 
   const renderContent = () => {
+    // v2.0 only: the Port Agency listing (Port Agency - Updates); v1.0 keeps the "under development" page
+    if (activeSection === "port-canals" && version === "2.0") return <PortAgency />;
     switch (activeSection) {
       case "hseq":
         return <HSEQ incidents={incidents} setIncidents={setIncidents} />;

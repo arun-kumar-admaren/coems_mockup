@@ -2,11 +2,12 @@ import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { SettingsVessels } from "./settings-vessels";
 import { SettingsIntegrations, EmailAccountEntry } from "./settings-integrations";
+import { PortAgency } from "./port-agency";
 import { useVersion } from "../version-context";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type SettingsView = "home" | "vessels" | "integrations";
+type SettingsView = "home" | "vessels" | "integrations" | "port-agency";
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
@@ -77,11 +78,16 @@ export function Settings({ onBack, emailAccounts, onEmailAccountsChange }: Setti
   const handleCardClick = (id: string) => {
     if (id === "own-vessels") setView("vessels");
     if (id === "integrations") setView("integrations");
+    if (id === "port-agency" && isV2) setView("port-agency"); // v2.0 only: Port Agency - Updates
     // other cards: placeholder — no-op for now
   };
 
   if (view === "vessels") {
     return <SettingsVessels onBack={() => setView("home")} />;
+  }
+
+  if (view === "port-agency") {
+    return <PortAgency onBack={() => setView("home")} />;
   }
 
   if (view === "integrations") {

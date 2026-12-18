@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { useVersion } from "../version-context";
 import { DaDeskPanel } from "./da-desk-panel";
+import { PortAgentSelect } from "./port-agent-select";
+import { useAgencyStore } from "./port-agency-data";
 import { DaPortCall, INITIAL_DA_CALLS, STATUS_CHIP, fmtUsd, pdaTotal } from "./da-desk-data";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -282,6 +284,9 @@ function ParticularsPanel() {
 }
 
 function PortCallsTable() {
+  const isV2 = useVersion() === "2.0";
+  const agencyStore = useAgencyStore();
+  const [estimateAgents, setEstimateAgents] = useState<Record<string, string>>({});
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [canals, setCanals] = useState({ suez: true, kiel: true, panama: true });
   const toggle = (port: string) =>
@@ -336,6 +341,21 @@ function PortCallsTable() {
                   <span>{call.legExtra}</span>
                   <span className="flex-1 text-right">{call.legBadge}</span>
                   <span className="w-16 text-right text-gray-600">{call.legAmount}</span>
+                </div>
+              )}
+              {/* v2.0: Port Agency of the port call. Preferred first (port's own, then the country's), then one list without headings */}
+              {isOpen && isV2 && agencyStore.ports.some((p) => p.name === call.port) && (
+                <div className="flex items-center gap-3 px-3 pb-2 pl-8">
+                  <span className="w-20 flex-shrink-0 text-gray-400">Port Agency</span>
+                  <div className="w-56">
+                    <PortAgentSelect
+                      port={call.port}
+                      variant="estimate"
+                      placeholder="Select port agency"
+                      value={estimateAgents[call.port] ?? null}
+                      onChange={(id) => setEstimateAgents((p) => ({ ...p, [call.port]: id }))}
+                    />
+                  </div>
                 </div>
               )}
             </div>

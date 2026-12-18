@@ -16,6 +16,7 @@ import { PRIORITY_OPTIONS, VESSELS, ALL_FIXTURES, PORT_AGENTS, CLAIM_TYPES, TYPE
 import { ClaimLookupField } from "./claim-lookup-field";
 import { useVersion } from "../version-context";
 import { ArrivalDepartureReport } from "./arrival-departure-report";
+import { PortAgentSelect } from "./port-agent-select";
 import { EtaNoticeDialog, SentNoticeDialog } from "./eta-notice-dialog";
 import { cardDates, dueFixtures, expiredNotices, findPortCall, findVoyage, fmtCard, fmtDate, fmtDT, nowIso, portDays, portsFor, readyNotices, useEtaState, type EtaVoyage, type PortCall, type SentNotice } from "./eta-notice-store";
 
@@ -288,6 +289,8 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
   ].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   const isHLG2605 = voyage.number === "HLG 2605";
   const [activeTab, setActiveTab] = React.useState("Port");
+  const [agencyOpen, setAgencyOpen] = React.useState<Set<number>>(new Set()); // v2.0: port calls whose Port Agency field is open
+  const [routeAgents, setRouteAgents] = React.useState<Record<number, string>>({});
   const [addNewOpen, setAddNewOpen] = React.useState(false);
   const [incidents, setIncidents] = React.useState<any[]>([]);
   const [isIncidentSheetOpen, setIsIncidentSheetOpen] = React.useState(false);
@@ -858,7 +861,13 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
                 <div key={i} className="border-b border-gray-100 last:border-0 group">
                   <div className="flex flex-col gap-1 p-2 hover:bg-gray-50 transition-colors">
                     <div className="flex items-center gap-2 w-full">
-                      <ChevronRight className={`size-3 text-gray-400 ${route.noExpand ? 'opacity-0' : ''}`} />
+                      {isV2 && !route.noExpand ? (
+                        <button type="button" title="Port Agency" onClick={() => setAgencyOpen((s) => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; })}>
+                          <ChevronRight className={`size-3 text-gray-400 transition-transform ${agencyOpen.has(i) ? 'rotate-90' : ''}`} />
+                        </button>
+                      ) : (
+                        <ChevronRight className={`size-3 text-gray-400 ${route.noExpand ? 'opacity-0' : ''}`} />
+                      )}
                       <div className={`w-2.5 h-2.5 ${route.portColor}`}></div>
                       <span className="font-medium text-gray-800">{route.port}</span>
                       {i === 0 && <Circle className="size-3 text-black fill-black ml-1" />}
@@ -911,6 +920,21 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
                             <span className="w-2.5 h-2.5 rounded-full border border-gray-400 flex items-center justify-center text-[6px]">S</span>
                             <span className="text-[10px]">{route.bunker}</span>
                          </div>
+                      </div>
+                    )}
+                    {/* v2.0: Port Agency of the port call, with the preferred agents of the port and the country under Preferred */}
+                    {isV2 && !route.noExpand && agencyOpen.has(i) && (
+                      <div className="ml-6 mt-1 pl-1">
+                        <div className="mb-1 text-[10px] text-gray-400">Port Agency</div>
+                        <div className="max-w-[280px]">
+                          <PortAgentSelect
+                            port={route.port}
+                            variant="voyage"
+                            placeholder="Select port agency"
+                            value={routeAgents[i] ?? null}
+                            onChange={(id) => setRouteAgents((p) => ({ ...p, [i]: id }))}
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

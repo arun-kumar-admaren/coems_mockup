@@ -9,6 +9,55 @@ import { DatePicker } from "./ui/date-picker";
 import { Label } from "./ui/label";
 import { LegalReviewEmbedded } from "./legal-review-embedded";
 import { InsuranceEmbedded } from "./insurance-embedded";
+import { useVersion } from "../version-context";
+import { PortAgentSelect } from "./port-agent-select";
+
+// v2.0 only: the port rows of the Fixture open to a "Port Agent" dropdown. Under Preferred it lists the Port's own
+// Preferred Port Agent and the preferred agent of the Port's country (Port Agency - agent record updates, AC 6).
+function FixturePortSection({
+  title, port, label, dates, amount, isV2, agentId, onAgent,
+}: {
+  title: string; port: string; label: string; dates: string; amount: string;
+  isV2: boolean; agentId: string | null; onAgent: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="font-semibold text-gray-900">{title}</h3>
+        <button className="text-gray-500 hover:text-gray-900"><Plus className="size-4" /></button>
+      </div>
+      <div className="bg-gray-50 rounded-md border border-gray-100 group">
+        <div className="p-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {isV2 ? (
+              <button onClick={() => setOpen((o) => !o)} title="Port Agent" className="text-gray-400 hover:text-gray-700">
+                <ChevronRight className={`size-4 transition-transform ${open ? "rotate-90" : ""}`} />
+              </button>
+            ) : (
+              <ChevronRight className="size-4 text-gray-400" />
+            )}
+            <span className="text-gray-900 font-medium">{label}</span>
+          </div>
+          <div className="flex items-center gap-16">
+            <span className="text-gray-600">{dates}</span>
+            <span className="text-gray-600 w-16">8 days</span>
+            <span className="text-gray-900 font-medium w-28 text-right">{amount}</span>
+            <button className="text-gray-400 hover:text-gray-700 ml-4"><Trash2 className="size-4" /></button>
+          </div>
+        </div>
+        {isV2 && open && (
+          <div className="border-t border-gray-100 px-9 py-3">
+            <div className="mb-1 text-[11px] text-gray-400">Port Agent</div>
+            <div className="max-w-xs">
+              <PortAgentSelect port={port} variant="fixture" value={agentId} onChange={onAgent} />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface FixtureDetailProps {
   fixture: any;
@@ -18,7 +67,9 @@ interface FixtureDetailProps {
 
 export function FixtureDetail({ fixture, onClose, defaultTab = "Overview" }: FixtureDetailProps) {
   const [activeTab, setActiveTab] = useState(defaultTab);
-  
+  const isV2 = useVersion() === "2.0";
+  const [portAgents, setPortAgents] = useState<Record<string, string>>({});
+
   const tabs = [
     "Overview", "Fixture", "Chartering", "Accounting", "Port calls", "HSEQ/Rating", "Handover", "Estimates", "Legal Review", "Insurance"
   ];
@@ -179,44 +230,28 @@ export function FixtureDetail({ fixture, onClose, defaultTab = "Overview" }: Fix
             </div>
 
             {/* Port of Loading Section */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-semibold text-gray-900">Port of Loading</h3>
-                <button className="text-gray-500 hover:text-gray-900"><Plus className="size-4" /></button>
-              </div>
-              <div className="bg-gray-50 rounded-md p-3 flex items-center justify-between border border-gray-100 group">
-                <div className="flex items-center gap-2">
-                  <ChevronRight className="size-4 text-gray-400" />
-                  <span className="text-gray-900 font-medium">Durban (South Afr...</span>
-                </div>
-                <div className="flex items-center gap-16">
-                  <span className="text-gray-600">L/C: 01/02/2026 - 27/03/2026</span>
-                  <span className="text-gray-600 w-16">8 days</span>
-                  <span className="text-gray-900 font-medium w-28 text-right">$ 133.900.000</span>
-                  <button className="text-gray-400 hover:text-gray-700 ml-4"><Trash2 className="size-4" /></button>
-                </div>
-              </div>
-            </div>
+            <FixturePortSection
+              title="Port of Loading"
+              port="Durban"
+              label="Durban (South Afr..."
+              dates="L/C: 01/02/2026 - 27/03/2026"
+              amount="$ 133.900.000"
+              isV2={isV2}
+              agentId={portAgents["Durban"] ?? null}
+              onAgent={(id) => setPortAgents((p) => ({ ...p, Durban: id }))}
+            />
 
             {/* Port of Discharge Section */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-semibold text-gray-900">Port of Discharge</h3>
-                <button className="text-gray-500 hover:text-gray-900"><Plus className="size-4" /></button>
-              </div>
-              <div className="bg-gray-50 rounded-md p-3 flex items-center justify-between border border-gray-100 group">
-                <div className="flex items-center gap-2">
-                  <ChevronRight className="size-4 text-gray-400" />
-                  <span className="text-gray-900 font-medium">Luanda (Angola)</span>
-                </div>
-                <div className="flex items-center gap-16">
-                  <span className="text-gray-600">LA: 09/03/2026</span>
-                  <span className="text-gray-600 w-16">8 days</span>
-                  <span className="text-gray-900 font-medium w-28 text-right">$ 0</span>
-                  <button className="text-gray-400 hover:text-gray-700 ml-4"><Trash2 className="size-4" /></button>
-                </div>
-              </div>
-            </div>
+            <FixturePortSection
+              title="Port of Discharge"
+              port="Luanda"
+              label="Luanda (Angola)"
+              dates="LA: 09/03/2026"
+              amount="$ 0"
+              isV2={isV2}
+              agentId={portAgents["Luanda"] ?? null}
+              onAgent={(id) => setPortAgents((p) => ({ ...p, Luanda: id }))}
+            />
 
             {/* Freight Details Section */}
             <div>
