@@ -3,8 +3,20 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import {
   Search, SlidersHorizontal, Menu, Bell, Plus, MoreVertical,
-  Shield, Check,
+  Shield, Check, X, History as HistoryIcon, Copy,
 } from "lucide-react";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "./ui/dialog";
+import {
+  CURRENT_USER, INSURERS_V2, DOCUMENT_OWNERS, coversFor, FIXTURE_SCOPE_OPTIONS, isScope,
+  relatedToOf, hasVoyage, effDates, vesselOf, fmtDate,
+  ReadOnlyDate, ReadOnlyText, DateText, SearchableSelect, MultiVesselSelect, NotesTab, HistoryDialog,
+  type InsNote, type InsHistory,
+} from "./insurance-v2";
 import {
   Sheet,
   SheetContent,
@@ -241,6 +253,14 @@ interface InsuranceRecord {
   voyageFixtureContext: string;
   linkedClaimExists: boolean;
   linkedClaimNumbers: string[];
+  // Version 2.0 (COEMS-26472 / 26473 / 26475 / 26471)
+  seq?: number;                 // ID column of the listing
+  v2Only?: boolean;             // demo records that only exist in v2.0
+  documentOwner?: string;       // "Legal Entity" renamed Document Owner
+  plannedStartDate?: string;    // Fixture insurances only
+  plannedEndDate?: string;
+  notes?: InsNote[];
+  history?: InsHistory[];
 }
 
 // ─── Empty form ───────────────────────────────────────────────────────────────
@@ -308,6 +328,9 @@ const EMPTY_FORM: Omit<InsuranceRecord, "id" | "createdAt"> = {
   voyageFixtureContext: "",
   linkedClaimExists: false,
   linkedClaimNumbers: [],
+  documentOwner: "UHL HQ Chartering",
+  plannedStartDate: "",
+  plannedEndDate: "",
 };
 
 // Version 2.0 — reset applied to every Financials field belonging to any of the 6
@@ -403,6 +426,61 @@ const INITIAL_DATA: InsuranceRecord[] = [
     linkedClaimExists: false, linkedClaimNumbers: [],
   },
 ];
+
+// Version 2.0 demo records: one per kind (Fixture with expected / actual / no voyage dates,
+// scope, Vessel, Entity) so the new listing group buttons and overlay rules can be seen.
+const mkV2 = (id: string, createdAt: string, over: Partial<InsuranceRecord>): InsuranceRecord => ({
+  id, createdAt, v2Only: true, ...EMPTY_FORM, fixture: "", vessel: "", currency: "USD", insuranceOwner: "Nikhil Mathew",
+  ...over,
+} as InsuranceRecord);
+
+const V2_SEEDS: InsuranceRecord[] = [
+  mkV2("ins-4", "2026-11-03", {
+    policyNo: "INS-2026-004", insuranceCategory: "Entity", typeOfCover: "Transport insurance",
+    insurerClub: "Gard", broker: "Global Marine Insurance", insuranceStatus: "Active",
+    policyStartDate: "2026-01-01", policyEndDate: "2026-12-31", renewalTerms: "as expiry",
+  }),
+  mkV2("ins-5", "2026-11-05", {
+    policyNo: "INS-2026-005", insuranceCategory: "Entity", typeOfCover: "Professional indemnity",
+    insurerClub: "North Standard", broker: "Maritime Insurance Brokers", insuranceStatus: "Foreseen",
+    policyStartDate: "2027-01-01", policyEndDate: "2027-12-31",
+  }),
+  mkV2("ins-6", "2026-11-10", {
+    policyNo: "INS-2026-006", insuranceCategory: "Fixture", fixture: "AEW-F-2026-405", vessel: "MV NORTHERN LIGHT",
+    typeOfCover: "Strike and Delay", insurerClub: "North Standard", broker: "Seaborne Insurance Group",
+    insuranceStatus: "Foreseen", plannedStartDate: "2026-05-01", plannedEndDate: "2026-07-31",
+  }),
+  mkV2("ins-7", "2026-11-12", {
+    policyNo: "INS-2026-007", insuranceCategory: "Fixture", fixture: "AEW-F-2026-401", vessel: "MV OCEAN STAR",
+    typeOfCover: "Charterer's Liability (CL)", insurerClub: "UK Defence Club", broker: "Global Marine Insurance",
+    insuranceStatus: "Expired",
+  }),
+  mkV2("ins-8", "2026-11-15", {
+    policyNo: "INS-2026-008", insuranceCategory: "Vessel", vessel: "MV NORTHERN LIGHT", typeOfCover: "War Buy Back",
+    insurerClub: "Gard M&E", broker: "Maritime Insurance Brokers", insuranceStatus: "Active",
+    policyStartDate: "2026-03-01", policyEndDate: "2027-02-28", dateOfNotificationToBroker: "2026-02-10",
+  }),
+  mkV2("ins-9", "2026-11-20", {
+    policyNo: "INS-2026-009", insuranceCategory: "Fixture", fixture: "SCOPE-2026-FLEET-PI", vessel: "MV PACIFIC VOYAGER",
+    typeOfCover: "Protection & Indemnity (P&I)", insurerClub: "London P&I", broker: "Global Marine Insurance",
+    insuranceStatus: "Active", policyStartDate: "2026-02-20", policyEndDate: "2027-02-19",
+  }),
+];
+
+const SEED_NOTES: Record<string, InsNote[]> = {
+  "ins-1": [
+    { id: "n1", author: "John Doe", date: "2026-02-03", text: "Broker confirmed the renewal terms by phone, written confirmation to follow." },
+    { id: "n2", author: "Nikhil Mathew", date: "2026-02-10", text: "Written confirmation received and saved in M-Files." },
+  ],
+};
+
+const SEED_ALL: InsuranceRecord[] = [...INITIAL_DATA, ...V2_SEEDS].map((p, i) => ({
+  ...p,
+  seq: i + 1,
+  documentOwner: p.documentOwner ?? "UHL HQ Chartering",
+  notes: SEED_NOTES[p.id] ?? [],
+  history: [{ id: `h-${p.id}`, user: "System", at: `${p.createdAt}T09:00`, type: "Created" as const, field: "Insurance created" }],
+}));
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -502,7 +580,17 @@ function CalculatedField({
 
 export function Insurance() {
   const isV2 = useVersion() === "2.0";
-  const [policies, setPolicies] = useState<InsuranceRecord[]>(INITIAL_DATA);
+  const [allPolicies, setPolicies] = useState<InsuranceRecord[]>(SEED_ALL);
+  // The v2.0 demo records (Entity, scope, ...) do not exist in version 1.0.
+  const policies = useMemo(() => allPolicies.filter((p) => isV2 || !p.v2Only), [allPolicies, isV2]);
+  // v2.0 listing: group button, row selection, Duplicate, History, Create for Multiple Vessels
+  const [group, setGroup] = useState<"All" | "Related to Fixture" | "Related to Vessel" | "Entity Related">("All");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
+  const [multiVessels, setMultiVessels] = useState(false);
+  const [vesselList, setVesselList] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [filters, setFilters] = useState({ category: "none", status: "none", vessel: "none", biannualDeclaration: [] as string[], intendedVessel: [] as string[] });
   const [intendedVesselFilterSearch, setIntendedVesselFilterSearch] = useState("");
@@ -524,18 +612,22 @@ export function Insurance() {
         p.insurerClub.toLowerCase().includes(q) ||
         p.broker.toLowerCase().includes(q) ||
         p.vessel.toLowerCase().includes(q) ||
+        (isV2 && vesselOf(p).toLowerCase().includes(q)) ||
         p.fixture.toLowerCase().includes(q);
 
-      const matchesCategory = filters.category === "none" || p.insuranceCategory === filters.category;
+      const matchesGroup = !isV2 || group === "All" ||
+        relatedToOf(p) === { "Related to Fixture": "Fixture", "Related to Vessel": "Vessel", "Entity Related": "Entity" }[group];
+      const matchesCategory = filters.category === "none" ||
+        (isV2 ? relatedToOf(p) : p.insuranceCategory) === filters.category;
       const matchesStatus   = filters.status   === "none" || p.insuranceStatus   === filters.status;
       const matchesBiannual = filters.biannualDeclaration.length === 0 ||
         filters.biannualDeclaration.includes(p.biannualDeclarationToBroker ? "Yes" : "No");
-      const matchesIntendedVessel = filters.intendedVessel.length === 0 ||
+      const matchesIntendedVessel = isV2 || filters.intendedVessel.length === 0 ||
         filters.intendedVessel.includes(p.intendedVessel);
 
-      return matchesSearch && matchesCategory && matchesStatus && matchesBiannual && matchesIntendedVessel;
+      return matchesSearch && matchesGroup && matchesCategory && matchesStatus && matchesBiannual && matchesIntendedVessel;
     });
-  }, [policies, searchQuery, filters]);
+  }, [policies, searchQuery, filters, group, isV2]);
 
   const activeFilterCount = Object.values(filters).filter((v) => Array.isArray(v) ? v.length > 0 : v !== "none").length;
 
@@ -551,12 +643,20 @@ export function Insurance() {
   const updateField = (field: string, value: unknown) =>
     setFormData((prev) => ({ ...prev, [field]: value }));
 
+  // Criterion 5 (COEMS-26471): every new insurance gets the next free number; numbers are never
+  // reused (the highest number ever used is kept, even if that insurance is later deleted).
+  const numberFor = (n: number) =>
+    `${isV2 ? "UHL-INS" : "INS"}-${new Date().getFullYear()}-${String(n).padStart(3, "0")}`;
+  const highestNo = () =>
+    allPolicies.reduce((m, p) => Math.max(m, Number(p.policyNo.match(/(\d+)$/)?.[1] ?? 0)), 0);
+  const nextSeq = () => allPolicies.reduce((m, p) => Math.max(m, p.seq ?? 0), 0) + 1;
+  const nowStamp = () => new Date().toISOString().slice(0, 16);
+
   const handleOpenAdd = () => {
-    const newNo = isV2
-      ? `UHL-INS-${new Date().getFullYear()}-${String(policies.length + 1).padStart(3, "0")}`
-      : `INS-${new Date().getFullYear()}-${String(policies.length + 1).padStart(3, "0")}`;
-    setFormData({ ...EMPTY_FORM, policyNo: newNo });
+    setFormData({ ...EMPTY_FORM, policyNo: numberFor(highestNo() + 1), ...(isV2 ? { fixture: "", vessel: "", insuranceCategory: "none" } : {}) });
     setEditingId(null);
+    setMultiVessels(false);
+    setVesselList([]);
     setActiveOverlayTab("Overview");
     setIsSheetOpen(true);
   };
@@ -565,11 +665,184 @@ export function Insurance() {
     const { id: _id, createdAt: _c, ...rest } = p;
     setFormData(rest);
     setEditingId(p.id);
+    setMultiVessels(false);
+    setVesselList([]);
     setActiveOverlayTab("Overview");
     setIsSheetOpen(true);
   };
 
+  // ── v2.0: Related To, Related Fixture / Scope, Related Vessel (COEMS-26472 criteria 4-6) ──
+  const handleRelatedToChange = (v: string) => {
+    setFormData((prev) => {
+      const shown = effDates(prev);
+      const next = { ...prev, insuranceCategory: v };
+      // A Type of Cover that is not offered for the new value is cleared.
+      if (prev.typeOfCover !== "none" && !coversFor(v).includes(prev.typeOfCover)) {
+        Object.assign(next, { typeOfCover: "none", ...FINANCIALS_GROUP_FIELD_RESET });
+      }
+      if (v === "Entity") {
+        Object.assign(next, { fixture: "", vessel: "" });
+      }
+      if (v !== "Fixture") {
+        // Planned dates exist only on Fixture insurances.
+        Object.assign(next, { plannedStartDate: "", plannedEndDate: "" });
+        // Leaving a fixture insurance: the dates it showed become typed dates.
+        if (relatedToOf(prev) === "Fixture") Object.assign(next, { policyStartDate: shown.from.value, policyEndDate: shown.to.value });
+      } else {
+        // Dates follow the voyage again: typed dates are discarded.
+        Object.assign(next, { policyStartDate: "", policyEndDate: "" });
+        if (prev.fixture && hasVoyage({ insuranceCategory: "Fixture", fixture: prev.fixture }) && vesselOf({ ...prev, insuranceCategory: "Fixture" })) {
+          next.vessel = vesselOf({ ...prev, insuranceCategory: "Fixture" });
+        }
+      }
+      if (relatedToOf(prev) === "Entity" && v !== "Entity") Object.assign(next, { fixture: "", vessel: "" });
+      return next;
+    });
+    if (v !== "Vessel") { setMultiVessels(false); setVesselList([]); }
+    if (v === "Vessel") { setMultiVessels(false); setVesselList([]); }
+  };
+
+  const handleFixtureChange = (f: string) => {
+    setFormData((prev) => {
+      const next = { ...prev, fixture: f };
+      if (relatedToOf(prev) === "Fixture") {
+        // Fixture: dates follow the voyage. Scope: dates are typed (start empty).
+        next.policyStartDate = ""; next.policyEndDate = "";
+        const newVessel = hasVoyage({ insuranceCategory: "Fixture", fixture: f })
+          ? vesselOf({ insuranceCategory: "Fixture", fixture: f, vessel: "", policyStartDate: "", policyEndDate: "" })
+          : "";
+        if (newVessel) next.vessel = newVessel;
+        // The previous fixture's vessel does not stay on a fixture or scope without a vessel.
+        else if (prev.fixture && vesselOf({ insuranceCategory: "Fixture", fixture: prev.fixture, vessel: "", policyStartDate: "", policyEndDate: "" })) next.vessel = "";
+      }
+      return next;
+    });
+  };
+
+  const toggleMultiVessels = (checked: boolean) => {
+    if (checked) {
+      setMultiVessels(true);
+      setVesselList(formData.vessel && formData.vessel !== "none" ? [formData.vessel] : []);
+      updateField("fixture", ""); // Related Fixture / Scope is hidden and cleared
+    } else {
+      setMultiVessels(false);
+      updateField("vessel", vesselList[0] ?? "");
+      setVesselList([]);
+    }
+  };
+
+  // ── v2.0 mandatory fields (criterion 11) and the Create / Update button ──────
+  const relNow = relatedToOf(formData);
+  const vesselNow = vesselOf({ ...formData, insuranceCategory: relNow });
+  const v2Missing: string[] = [];
+  if (isV2) {
+    if (relNow === "none" || !relNow) v2Missing.push("Related To");
+    if (relNow === "Fixture" && !formData.fixture) v2Missing.push("Related Fixture / Scope");
+    if (relNow === "Vessel" && !(multiVessels ? vesselList.length > 0 : !!formData.vessel && formData.vessel !== "none")) v2Missing.push("Related Vessel");
+    if (relNow === "Fixture" && formData.fixture && !vesselNow) v2Missing.push("Related Vessel");
+    if (formData.typeOfCover === "none" || !formData.typeOfCover) v2Missing.push("Type of Cover");
+    else if (!coversFor(relNow).includes(formData.typeOfCover)) v2Missing.push("Type of Cover (not offered for " + relNow + ")");
+    if (!formData.insurerClub || formData.insurerClub === "none") v2Missing.push("Insurer / Club");
+    if (!formData.insuranceStatus || formData.insuranceStatus === "none") v2Missing.push("Insurance Status");
+  }
+  const canSave = !isV2 || v2Missing.length === 0;
+
+  // ── v2.0 Notes tab (COEMS-26473) — saved straight to the insurance, with History entries ──
+  const editingRecord = allPolicies.find((p) => p.id === editingId);
+  const patchRecord = (id: string, fn: (p: InsuranceRecord) => InsuranceRecord) =>
+    setPolicies((prev) => prev.map((p) => (p.id === id ? fn(p) : p)));
+  const histEntry = (e: Omit<InsHistory, "id" | "user" | "at">): InsHistory =>
+    ({ id: Math.random().toString(36).slice(2, 9), user: CURRENT_USER, at: nowStamp(), ...e });
+  const addNote = (text: string) => editingId && patchRecord(editingId, (p) => ({
+    ...p,
+    notes: [...(p.notes ?? []), { id: Math.random().toString(36).slice(2, 9), author: CURRENT_USER, date: nowStamp().slice(0, 10), text }],
+    history: [...(p.history ?? []), histEntry({ type: "Added", field: "Note", newValue: text })],
+  }));
+  const editNote = (noteId: string, text: string) => editingId && patchRecord(editingId, (p) => {
+    const old = p.notes?.find((n) => n.id === noteId);
+    if (!old || old.text === text) return p; // no change, no History entry
+    return {
+      ...p,
+      notes: p.notes!.map((n) => (n.id === noteId ? { ...n, text } : n)),
+      history: [...(p.history ?? []), histEntry({ type: "Updated", field: "Note", oldValue: old.text, newValue: text })],
+    };
+  });
+  const deleteNote = (noteId: string) => editingId && patchRecord(editingId, (p) => {
+    const old = p.notes?.find((n) => n.id === noteId);
+    if (!old) return p;
+    return {
+      ...p,
+      notes: p.notes!.filter((n) => n.id !== noteId),
+      history: [...(p.history ?? []), histEntry({ type: "Removed", field: "Note", oldValue: old.text })],
+    };
+  });
+
+  // ── v2.0 Duplicate Selected Insurance (COEMS-26471 criteria 1-2) ─────────────
+  const toggleSelected = (id: string) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const selectedPolicies = policies.filter((p) => selectedIds.includes(p.id));
+
+  const handleDuplicate = () => {
+    let n = highestNo();
+    let seq = nextSeq();
+    const today = new Date().toISOString().slice(0, 10);
+    const copies = selectedPolicies.map((src): InsuranceRecord => {
+      n += 1;
+      return {
+        ...src,
+        id: Math.random().toString(36).substring(2, 9),
+        seq: seq++,
+        policyNo: numberFor(n),
+        createdAt: today,
+        insuranceStatus: "Foreseen",
+        insuranceOwner: CURRENT_USER,
+        notes: [], // notes, linked claims and History are not copied
+        linkedClaimExists: false, linkedClaimNumbers: [],
+        history: [{
+          id: Math.random().toString(36).slice(2, 9), user: CURRENT_USER, at: nowStamp(), type: "Created",
+          field: `Created by duplicating ${formatInsuranceNo(src.policyNo, true)}`,
+        }],
+      };
+    });
+    setPolicies((prev) => [...copies.reverse(), ...prev]);
+    setSelectedIds([]);
+    setDuplicateOpen(false);
+    setBanner(`${copies.length} insurance${copies.length !== 1 ? "s" : ""} created: ${copies.slice().reverse().map((c) => formatInsuranceNo(c.policyNo, true)).join(", ")}`);
+  };
+
   const handleSave = () => {
+    // v2.0 — Create for Multiple Vessels (COEMS-26471 criterion 4): one independent insurance per
+    // selected vessel, each with its own next free number; the Edit overlay opens for the first.
+    if (isV2 && !editingId && multiVessels && relNow === "Vessel") {
+      let n = highestNo();
+      let seq = nextSeq();
+      const today = new Date().toISOString().slice(0, 10);
+      const created = vesselList.map((vsl): InsuranceRecord => {
+        n += 1;
+        return {
+          id: Math.random().toString(36).substring(2, 9), createdAt: today, seq: seq++,
+          ...formData,
+          policyNo: numberFor(n),
+          vessel: vsl, fixture: "",
+          plannedStartDate: "", plannedEndDate: "",
+          broker: formData.broker === "none" ? "" : formData.broker,
+          insuranceOwner: formData.insuranceOwner === "none" || !formData.insuranceOwner ? CURRENT_USER : formData.insuranceOwner,
+          assignedTo: formData.assignedTo === "none" ? "" : formData.assignedTo,
+          reviewedBy: "", approvedBy: "", signedOffBy: "",
+          notes: [],
+          history: [{ id: Math.random().toString(36).slice(2, 9), user: CURRENT_USER, at: nowStamp(), type: "Created", field: "Created with Create for Multiple Vessels" }],
+        };
+      });
+      setPolicies((prev) => [...created.slice().reverse(), ...prev]);
+      setBanner(`${created.length} insurance${created.length !== 1 ? "s" : ""} created: ${created.map((c) => formatInsuranceNo(c.policyNo, true)).join(", ")}`);
+      const { id: _i, createdAt: _c, ...first } = created[0];
+      setFormData(first);
+      setEditingId(created[0].id);
+      setMultiVessels(false);
+      setVesselList([]);
+      setActiveOverlayTab("Overview");
+      return;
+    }
     const record: InsuranceRecord = {
       id: editingId || Math.random().toString(36).substring(2, 9),
       createdAt: editingId
@@ -585,6 +858,24 @@ export function Insurance() {
       insurerClub:    formData.insurerClub    === "none" ? "" : formData.insurerClub,
     };
 
+    if (isV2) {
+      const rel = relatedToOf(record);
+      record.insuranceCategory = rel;
+      // Related Vessel is always one filled field; Fixture insurances with a voyage take it (and the dates) from the voyage.
+      record.vessel = vesselOf(record);
+      if (hasVoyage(record)) { record.policyStartDate = ""; record.policyEndDate = ""; }
+      if (rel !== "Fixture") { record.plannedStartDate = ""; record.plannedEndDate = ""; }
+      if (!record.insuranceOwner) record.insuranceOwner = CURRENT_USER;
+      // The Notes tab and the History are kept on the insurance itself.
+      const existing = allPolicies.find((p) => p.id === record.id);
+      record.notes = existing?.notes ?? [];
+      record.history = existing?.history ?? [
+        { id: Math.random().toString(36).slice(2, 9), user: CURRENT_USER, at: nowStamp(), type: "Created", field: "Insurance created" },
+      ];
+      record.seq = existing?.seq ?? nextSeq();
+      if (existing?.v2Only) record.v2Only = true;
+    }
+
     if (editingId) {
       setPolicies((prev) => prev.map((p) => (p.id === editingId ? record : p)));
     } else {
@@ -594,7 +885,7 @@ export function Insurance() {
   };
 
   const coverTypes = isV2
-    ? TYPE_OF_COVER_V2
+    ? coversFor(relatedToOf(formData))
     : formData.insuranceCategory !== "none"
       ? TYPE_OF_COVER_BY_CATEGORY[formData.insuranceCategory] ?? []
       : [];
@@ -675,6 +966,42 @@ export function Insurance() {
   const calcTaxAmount = calcHmTax + calcIvTax + calcLohTax + calcPiTax + calcFddTax + calcSdTax + calcExtTax;
   const calcTotalPremiumInclTax = calcHmTotalGrossPremiumInclTax + calcLohTotalGrossPremiumInclTax + calcPiTotalPremiumInclTax + calcFddTotalGrossPremiumInclTax + calcSdPremiumInclTax + calcCostExtendedCoversInclTax; // GV7
 
+  // ── v2.0 listing columns per group button (COEMS-26475 criterion 3) ──────────
+  type ColId = "id" | "no" | "status" | "relatedTo" | "vessel" | "fixture" | "cover" | "insurer" | "from" | "to" | "notif" | "owner";
+  const COLUMN_TITLES: Record<ColId, string> = {
+    id: "ID", no: "Insurance No.", status: "Status", relatedTo: "Related To", vessel: "Vessel",
+    fixture: "Fixture / Scope", cover: "Type of Cover", insurer: "Insurer / Club",
+    from: "Effective From", to: "Valid Through", notif: "Date of Notification to Broker", owner: "Document Owner",
+  };
+  const GROUP_COLUMNS: Record<typeof group, ColId[]> = {
+    "All": ["id", "no", "status", "relatedTo", "vessel", "fixture", "cover", "insurer", "from", "to"],
+    "Related to Fixture": ["id", "no", "status", "vessel", "fixture", "cover", "insurer", "from", "to"],
+    "Related to Vessel": ["id", "no", "vessel", "fixture", "cover", "insurer", "from", "to", "status", "notif"],
+    "Entity Related": ["id", "no", "status", "cover", "insurer", "from", "to", "owner"],
+  };
+  const renderV2Cell = (p: InsuranceRecord, col: ColId) => {
+    const d = effDates({ ...p, insuranceCategory: relatedToOf(p) });
+    const dash = <span className="text-gray-400">—</span>;
+    switch (col) {
+      case "id": return <span className="text-gray-500">{p.seq}</span>;
+      case "no": return <span className="font-medium text-blue-600 group-hover:underline">{formatInsuranceNo(p.policyNo, true)}</span>;
+      case "status": return (
+        <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${STATUS_STYLES[p.insuranceStatus] ?? "bg-gray-100 text-gray-700"}`}>{p.insuranceStatus || "—"}</span>
+      );
+      case "relatedTo": return <span className="text-gray-700">{relatedToOf(p) || "—"}</span>;
+      case "vessel": return vesselOf({ ...p, insuranceCategory: relatedToOf(p) }) || dash;
+      case "fixture": return relatedToOf(p) === "Entity" || p.fixture === "none" ? dash : (p.fixture || dash);
+      case "cover": return p.typeOfCover || dash;
+      case "insurer": return <span className="font-medium text-gray-700">{p.insurerClub || "—"}</span>;
+      case "from": return <DateText shown={d.from} />;
+      case "to": return <DateText shown={d.to} />;
+      case "notif": return p.dateOfNotificationToBroker ? fmtDate(p.dateOfNotificationToBroker) : dash;
+      case "owner": return p.documentOwner || dash;
+    }
+  };
+  const v2Columns = GROUP_COLUMNS[group];
+  const allVisibleSelected = filtered.length > 0 && filtered.every((p) => selectedIds.includes(p.id));
+
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
@@ -697,10 +1024,10 @@ export function Insurance() {
 
       {/* ── Action Bar ──────────────────────────────────────────────────────── */}
       <div className="bg-white border-b border-gray-200 z-10">
-        <div className="flex items-center justify-between px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
 
           {/* Left */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="relative w-80">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-[18px] text-gray-400" />
               <Input
@@ -742,18 +1069,16 @@ export function Insurance() {
                   )}
                 </div>
                 <div className="space-y-4">
-                  {!isV2 && (
                   <div className="space-y-2">
-                    <Label className="text-xs">Insurance Category</Label>
+                    <Label className="text-xs">{isV2 ? "Related To" : "Insurance Category"}</Label>
                     <Select value={filters.category} onValueChange={(v) => setFilters((f) => ({ ...f, category: v }))}>
-                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="All Categories" /></SelectTrigger>
+                      <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={isV2 ? "All" : "All Categories"} /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="none">All Categories</SelectItem>
-                        {INSURANCE_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                        <SelectItem value="none">{isV2 ? "All" : "All Categories"}</SelectItem>
+                        {(isV2 ? ["Fixture", "Vessel", "Entity"] : INSURANCE_CATEGORIES).map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
-                  )}
                   <div className="space-y-2">
                     <Label className="text-xs">Status</Label>
                     <Select value={filters.status} onValueChange={(v) => setFilters((f) => ({ ...f, status: v }))}>
@@ -789,7 +1114,8 @@ export function Insurance() {
                   </div>
                   )}
 
-                  {isV2 && (
+                  {/* Intended Vessel was removed in v2.0 (COEMS-26472) */}
+                  {false && (
                   <div className="space-y-2">
                     <Label className="text-xs">Intended Vessel</Label>
                     <Input
@@ -837,18 +1163,97 @@ export function Insurance() {
                 </button>
               ))}
             </div>
+
+            {/* v2.0 (COEMS-26475) — group button: All / Related to Fixture / Related to Vessel / Entity Related */}
+            {isV2 && (
+            <div className="flex bg-white rounded-md border border-gray-200 overflow-hidden shadow-sm h-9" role="group" aria-label="Insurance group">
+              {(["All", "Related to Fixture", "Related to Vessel", "Entity Related"] as const).map((g) => (
+                <button
+                  key={g}
+                  onClick={() => setGroup(g)}
+                  className={`px-3 py-1.5 text-[12px] font-medium transition-colors whitespace-nowrap h-full ${
+                    group === g ? "bg-blue-50 text-blue-700" : "text-gray-600 hover:bg-gray-50"
+                  }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+            )}
           </div>
 
-          <Button size="sm" className="h-9 gap-2 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleOpenAdd}>
-            <Plus className="size-4" />
-            New Insurance
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" className="h-9 gap-2 bg-blue-600 hover:bg-blue-700 text-white" onClick={handleOpenAdd}>
+              <Plus className="size-4" />
+              New Insurance
+            </Button>
+            {/* v2.0 (COEMS-26471) — kebab menu of the listing: Duplicate Selected Insurance */}
+            {isV2 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="h-9 w-9 border-gray-300 bg-white" aria-label="More actions">
+                  <MoreVertical className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={selectedIds.length === 0} onSelect={() => setDuplicateOpen(true)}>
+                  <Copy className="size-4 mr-2" /> Duplicate Selected Insurance
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            )}
+          </div>
         </div>
       </div>
+
+      {banner && (
+        <div className="mx-5 mt-4 flex items-center justify-between rounded-md border border-green-200 bg-green-50 px-4 py-2.5 text-sm text-green-800">
+          <span>{banner}</span>
+          <button onClick={() => setBanner(null)} aria-label="Dismiss"><X className="size-4" /></button>
+        </div>
+      )}
 
       {/* ── Table ───────────────────────────────────────────────────────────── */}
       <div className="flex-1 overflow-auto p-5">
         <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden h-full flex flex-col">
+          {isV2 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[1100px]">
+              <thead>
+                <tr className="bg-gray-50 border-b border-gray-200 text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <th className="px-4 py-3 w-10">
+                    <Checkbox
+                      aria-label="Select all"
+                      checked={allVisibleSelected}
+                      onCheckedChange={(c) => setSelectedIds(c ? filtered.map((p) => p.id) : [])}
+                    />
+                  </th>
+                  {v2Columns.map((c) => <th key={c} className="px-4 py-3 whitespace-nowrap">{COLUMN_TITLES[c]}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 text-[13px]">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={v2Columns.length + 1} className="px-4 py-16 text-center text-gray-500">
+                      <div className="flex flex-col items-center justify-center gap-3">
+                        <div className="bg-gray-100 p-3 rounded-full"><Shield className="size-6 text-gray-400" /></div>
+                        <p className="font-medium text-gray-900">No insurance records found</p>
+                        <p className="text-sm text-gray-400">Try another group button, status or search.</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : filtered.map((p) => (
+                  <tr key={p.id} className="hover:bg-blue-50/50 transition-colors cursor-pointer group" onClick={() => handleOpenEdit(p)}>
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <Checkbox aria-label={`Select ${p.policyNo}`} checked={selectedIds.includes(p.id)} onCheckedChange={() => toggleSelected(p.id)} />
+                    </td>
+                    {v2Columns.map((c) => <td key={c} className="px-4 py-3 text-gray-600 whitespace-nowrap">{renderV2Cell(p, c)}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[1700px]">
               <thead>
@@ -940,6 +1345,7 @@ export function Insurance() {
               </tbody>
             </table>
           </div>
+          )}
 
           {filtered.length > 0 && (
             <div className="mt-auto border-t border-gray-100 px-4 py-2.5 flex items-center justify-between text-xs text-gray-500 bg-gray-50/60">
@@ -965,7 +1371,22 @@ export function Insurance() {
         >
 
           {/* ── Fixed header ───────────────────────────────────────────────── */}
-          <div className="shrink-0 px-6 pt-6">
+          <div className="shrink-0 px-6 pt-6 relative">
+            {/* v2.0 — kebab menu of the Edit overlay: View History */}
+            {isV2 && editingId && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="absolute right-14 top-5 p-1.5 rounded hover:bg-gray-100 text-gray-500" aria-label="More actions">
+                    <MoreVertical className="size-5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
+                    <HistoryIcon className="size-4 mr-2" /> View History
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             <SheetHeader className="mb-5 space-y-1">
               <SheetTitle className="text-xl font-semibold text-gray-900">
                 {editingId ? "Edit Insurance" : "New Insurance"}
@@ -984,23 +1405,31 @@ export function Insurance() {
                   <span className="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Insurance No</span>
                   <span className="font-semibold text-gray-900">{formatInsuranceNo(formData.policyNo, isV2) || "—"}</span>
                 </div>
-                {!isV2 && (
+                {/* v2.0: Category shows Fixture, Vessel or Entity (COEMS-26472 criterion 10) */}
                 <div>
                   <span className="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Category</span>
-                  <span className="font-medium text-gray-900">{formData.insuranceCategory !== "none" ? formData.insuranceCategory : "—"}</span>
+                  <span className="font-medium text-gray-900">{formData.insuranceCategory !== "none" ? (isV2 ? relNow : formData.insuranceCategory) : "—"}</span>
                 </div>
-                )}
                 <div>
                   <span className="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Type of Cover</span>
                   <span className="font-medium text-gray-900">{formData.typeOfCover !== "none" ? formData.typeOfCover : "—"}</span>
                 </div>
                 <div>
                   <span className="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Policy Period</span>
+                  {isV2 ? (() => {
+                    const d = effDates({ ...formData, insuranceCategory: relNow });
+                    return (
+                      <span className="font-medium">
+                        <DateText shown={d.from} /> <span className="text-gray-400">→</span> <DateText shown={d.to} />
+                      </span>
+                    );
+                  })() : (
                   <span className="font-medium text-gray-900">
                     {formData.policyStartDate && formData.policyEndDate
                       ? `${formData.policyStartDate} → ${formData.policyEndDate}`
                       : "—"}
                   </span>
+                  )}
                 </div>
                 <div>
                   <span className="block text-xs font-medium text-gray-500 uppercase tracking-wider mb-1">Status</span>
@@ -1019,7 +1448,7 @@ export function Insurance() {
             {editingId && (
               <div className="border-b border-gray-200 mt-4">
                 <div className="flex space-x-6">
-                  {["Overview", "Legal Review"].map((tab) => (
+                  {(isV2 ? ["Overview", "Legal Review", "Notes"] : ["Overview", "Legal Review"]).map((tab) => (
                     <button
                       key={tab}
                       onClick={() => setActiveOverlayTab(tab)}
@@ -1107,60 +1536,154 @@ export function Insurance() {
                 </div>
                 </>)}
 
-                {/* Related to — v2.0 only. Client no longer wants Insurance add/linked from the Fixture or
-                    Vessel edit overlays; instead the Insurance record itself picks exactly one Fixture or
-                    one Vessel here. Reuses the same insuranceCategory/fixture/vessel fields as v1.0's
-                    Category & Entity block so listing/module-display logic needs no changes. */}
+                {/* ── Version 2.0 Cover Details (COEMS-26472 criterion 3, COEMS-26471 criterion 3) ── */}
                 {isV2 && (
-                <div className="grid grid-cols-2 gap-4 mb-6">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-5">
+                  {/* Row 1 — Related To | Related Fixture / Scope */}
                   <div className="space-y-2">
-                    <Label>Related to</Label>
-                    <Select
-                      value={formData.insuranceCategory}
-                      onValueChange={(v) => {
-                        updateField("insuranceCategory", v);
-                        updateField("fixture", "");
-                        updateField("vessel", "");
-                        if (v === "Vessel") updateField("intendedVessel", "none");
-                      }}
-                    >
+                    <Label>Related To <span className="text-red-500">*</span></Label>
+                    <Select value={relNow || "none"} onValueChange={handleRelatedToChange}>
                       <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">Select</SelectItem>
                         <SelectItem value="Fixture">Fixture</SelectItem>
                         <SelectItem value="Vessel">Vessel</SelectItem>
+                        <SelectItem value="Entity">Entity</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {(relNow === "Fixture" || relNow === "Vessel") && !multiVessels ? (
+                    <div className="space-y-2">
+                      <Label>Related Fixture / Scope {relNow === "Fixture" && <span className="text-red-500">*</span>}</Label>
+                      <SearchableSelect value={formData.fixture} onChange={handleFixtureChange} options={FIXTURE_SCOPE_OPTIONS} placeholder="Select fixture or scope" />
+                    </div>
+                  ) : <div />}
+
+                  {/* Row 2 — Related Vessel (always filled for Fixture and Vessel insurances) */}
+                  {(relNow === "Fixture" || relNow === "Vessel") && (<>
+                    <div className="space-y-2">
+                      <Label>Related Vessel {(relNow === "Vessel" || (formData.fixture && !hasVoyage({ ...formData, insuranceCategory: "Fixture" }) ) || (formData.fixture && hasVoyage({ ...formData, insuranceCategory: "Fixture" }) && !vesselNow)) && <span className="text-red-500">*</span>}</Label>
+                      {relNow === "Fixture" ? (
+                        !formData.fixture ? (
+                          <ReadOnlyText value="" placeholder="Filled from the selected fixture" />
+                        ) : vesselOf({ ...formData, insuranceCategory: "Fixture", vessel: "" }) && hasVoyage({ ...formData, insuranceCategory: "Fixture" }) ? (
+                          <ReadOnlyText value={vesselNow} />
+                        ) : (
+                          <SearchableSelect value={formData.vessel === "none" ? "" : formData.vessel} onChange={(v) => updateField("vessel", v)} options={VESSELS} placeholder="Select vessel (the fixture or scope has none)" />
+                        )
+                      ) : multiVessels ? (
+                        <MultiVesselSelect values={vesselList} onChange={setVesselList} options={VESSELS} />
+                      ) : (
+                        <SearchableSelect value={formData.vessel === "none" ? "" : formData.vessel} onChange={(v) => updateField("vessel", v)} options={VESSELS} placeholder="Select vessel" />
+                      )}
+                      {relNow === "Vessel" && !editingId && (
+                        <label className="flex items-center gap-2 pt-1 text-sm text-gray-700 cursor-pointer select-none">
+                          <Checkbox id="createForMultipleVessels" checked={multiVessels} onCheckedChange={(c) => toggleMultiVessels(Boolean(c))} />
+                          Create for Multiple Vessels
+                        </label>
+                      )}
+                    </div>
+                    <div />
+                  </>)}
+
+                  {/* Row 3 — Type of Cover | Broker */}
+                  <div className="space-y-2">
+                    <Label>Type of Cover <span className="text-red-500">*</span></Label>
+                    <Select
+                      value={formData.typeOfCover}
+                      onValueChange={(v) => setFormData((prev) => ({ ...prev, typeOfCover: v, ...FINANCIALS_GROUP_FIELD_RESET }))}
+                    >
+                      <SelectTrigger><SelectValue placeholder="Select type of cover" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Select type of cover</SelectItem>
+                        {coverTypes.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Broker</Label>
+                    <Select value={formData.broker} onValueChange={(v) => updateField("broker", v)}>
+                      <SelectTrigger><SelectValue placeholder="Select broker" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Select broker</SelectItem>
+                        {BROKERS.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
 
-                  {formData.insuranceCategory === "Fixture" && (
-                    <div className="space-y-2">
-                      <Label>Select Fixture</Label>
-                      <Select value={formData.fixture} onValueChange={(v) => updateField("fixture", v)}>
-                        <SelectTrigger><SelectValue placeholder="Select fixture" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Select fixture</SelectItem>
-                          {FIXTURES.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
+                  {/* Row 4 — Insurer / Club | Date of Notification to Broker */}
+                  <div className="space-y-2">
+                    <Label>Insurer / Club <span className="text-red-500">*</span></Label>
+                    <Select value={formData.insurerClub} onValueChange={(v) => updateField("insurerClub", v)}>
+                      <SelectTrigger><SelectValue placeholder="Select insurer / club" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Select insurer / club</SelectItem>
+                        {/* An existing insurance keeps a saved value that is not in the new list (e.g. Gard P&I) */}
+                        {(INSURERS_V2.includes(formData.insurerClub) || formData.insurerClub === "none" || !formData.insurerClub
+                          ? INSURERS_V2 : [formData.insurerClub, ...INSURERS_V2]).map((i) => <SelectItem key={i} value={i}>{i}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Date of Notification to Broker</Label>
+                    <Input type="date" value={formData.dateOfNotificationToBroker} onChange={(e) => updateField("dateOfNotificationToBroker", e.target.value)} />
+                  </div>
 
-                  {formData.insuranceCategory === "Vessel" && (
+                  {/* Row 5 — Effective From | Valid Through (always in the same row) */}
+                  {(() => {
+                    const d = effDates({ ...formData, insuranceCategory: relNow });
+                    return (<>
+                      <div className="space-y-2">
+                        <Label>Effective From</Label>
+                        {d.followsVoyage ? <ReadOnlyDate shown={d.from} /> : (
+                          <Input type="date" value={formData.policyStartDate} onChange={(e) => updateField("policyStartDate", e.target.value)} />
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Valid Through</Label>
+                        {d.followsVoyage ? <ReadOnlyDate shown={d.to} /> : (
+                          <Input type="date" min={formData.policyStartDate || undefined} value={formData.policyEndDate} onChange={(e) => updateField("policyEndDate", e.target.value)} />
+                        )}
+                      </div>
+                    </>);
+                  })()}
+
+                  {/* Row 6 — Planned dates, Fixture insurances only */}
+                  {relNow === "Fixture" && (<>
                     <div className="space-y-2">
-                      <Label>Select Vessel</Label>
-                      <Select value={formData.vessel} onValueChange={(v) => updateField("vessel", v)}>
-                        <SelectTrigger><SelectValue placeholder="Select vessel" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">Select vessel</SelectItem>
-                          {VESSELS.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
+                      <Label>Planned Start Date</Label>
+                      <Input type="date" value={formData.plannedStartDate ?? ""} onChange={(e) => updateField("plannedStartDate", e.target.value)} />
                     </div>
-                  )}
+                    <div className="space-y-2">
+                      <Label>Planned End Date</Label>
+                      <Input type="date" min={formData.plannedStartDate || undefined} value={formData.plannedEndDate ?? ""} onChange={(e) => updateField("plannedEndDate", e.target.value)} />
+                    </div>
+                  </>)}
+
+                  {/* Row 7 — Bi-annual Declaration to Broker */}
+                  <div className="flex items-center gap-2 pt-1">
+                    <Checkbox
+                      id="biannualDeclarationToBroker"
+                      checked={formData.biannualDeclarationToBroker}
+                      onCheckedChange={(checked) => updateField("biannualDeclarationToBroker", Boolean(checked))}
+                    />
+                    <Label htmlFor="biannualDeclarationToBroker" className="cursor-pointer">Bi-annual Declaration to Broker</Label>
+                  </div>
+                  <div />
+
+                  {/* Row 8 — Renewal Terms */}
+                  <div className="space-y-2">
+                    <Label>Renewal Terms</Label>
+                    <input
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      value={formData.renewalTerms}
+                      onChange={(e) => updateField("renewalTerms", e.target.value)}
+                      placeholder="e.g. +3%; as expiry"
+                    />
+                  </div>
                 </div>
                 )}
-
+                {!isV2 && (<>
                 <SubHeader>Cover &amp; Policy</SubHeader>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
@@ -1239,51 +1762,8 @@ export function Insurance() {
                   </div>
                   </>)}
                 </div>
+                </>)}
               </div>
-
-              {/* ── 1b. Broker, Insurer & Policy Dates (Version 2.0 reorder, Part 2) ──── */}
-              {isV2 && (
-              <div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label>Broker</Label>
-                    <Select value={formData.broker} onValueChange={(v) => updateField("broker", v)}>
-                      <SelectTrigger><SelectValue placeholder="Select broker" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Select broker</SelectItem>
-                        {BROKERS.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Insurer / Club <span className="text-red-500">*</span></Label>
-                    <Select value={formData.insurerClub} onValueChange={(v) => updateField("insurerClub", v)}>
-                      <SelectTrigger><SelectValue placeholder="Select insurer / club" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Select insurer / club</SelectItem>
-                        {INSURERS_CLUBS.map((i) => <SelectItem key={i} value={i}>{i}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Policy Start Date <span className="text-red-500">*</span></Label>
-                    <Input type="date" value={formData.policyStartDate} onChange={(e) => updateField("policyStartDate", e.target.value)} />
-                  </div>
-                  <div className="flex items-end gap-2 pb-2.5">
-                    <Checkbox
-                      id="biannualDeclarationToBroker"
-                      checked={formData.biannualDeclarationToBroker}
-                      onCheckedChange={(checked) => updateField("biannualDeclarationToBroker", Boolean(checked))}
-                    />
-                    <Label htmlFor="biannualDeclarationToBroker" className="cursor-pointer">Bi-annual Declaration to Broker</Label>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Policy End Date <span className="text-red-500">*</span></Label>
-                    <Input type="date" value={formData.policyEndDate} onChange={(e) => updateField("policyEndDate", e.target.value)} />
-                  </div>
-                </div>
-              </div>
-              )}
 
               {/* ── 2. Financials ─────────────────────────────────────────────── */}
               <div>
@@ -1582,6 +2062,7 @@ export function Insurance() {
               </div>
 
               {/* ── 4. Workflow & Dates ──────────────────────────────────────── */}
+              {!isV2 && (
               <div>
                 <SectionHeader>Workflow &amp; Dates</SectionHeader>
                 <div className="grid grid-cols-2 gap-4">
@@ -1611,6 +2092,7 @@ export function Insurance() {
                   </div>
                 </div>
               </div>
+              )}
 
               {/* ── 5. General ───────────────────────────────────────────────── */}
               <div>
@@ -1636,6 +2118,18 @@ export function Insurance() {
                       </SelectContent>
                     </Select>
                   </div>
+                  {/* v2.0 — "Legal Entity" renamed Document Owner; it is the insured company (COEMS-26472 criteria 2 and 9) */}
+                  {isV2 && (
+                  <div className="space-y-2">
+                    <Label>Document Owner</Label>
+                    <Select value={formData.documentOwner ?? DOCUMENT_OWNERS[0]} onValueChange={(v) => updateField("documentOwner", v)}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {DOCUMENT_OWNERS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  )}
                 </div>
                 <div className="space-y-2 mt-4">
                   <Label>Remarks</Label>
@@ -1658,16 +2152,32 @@ export function Insurance() {
               />
             )}
 
+            {/* v2.0 — Notes tab (COEMS-26473), Edit overlay only, last tab */}
+            {isV2 && editingId && activeOverlayTab === "Notes" && (
+              <NotesTab
+                notes={editingRecord?.notes ?? []}
+                onAdd={addNote}
+                onEdit={editNote}
+                onDelete={deleteNote}
+              />
+            )}
+
           </div>
 
           {/* ── Footer ─────────────────────────────────────────────────────── */}
           {(!editingId || activeOverlayTab === "Overview") && (
             <div className="p-4 border-t border-gray-200 bg-gray-50 flex items-center shrink-0 justify-end gap-2">
+              {isV2 && !canSave && (
+                <p className="mr-auto text-xs text-amber-600">
+                  {editingId ? "Not saved yet. Still to fill: " : "Still to fill: "}{[...new Set(v2Missing)].join(", ")}
+                </p>
+              )}
               <Button variant="outline" onClick={() => setIsSheetOpen(false)} className="bg-white">
                 Cancel
               </Button>
               <Button
                 className="bg-blue-600 hover:bg-blue-700 text-white min-w-[160px]"
+                disabled={!canSave}
                 onClick={handleSave}
               >
                 <Check className="w-4 h-4 mr-2" />
@@ -1678,6 +2188,49 @@ export function Insurance() {
 
         </SheetContent>
       </Sheet>
+
+      {/* v2.0 — View History of the open insurance */}
+      {isV2 && (
+        <HistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} entries={editingRecord?.history ?? []} />
+      )}
+
+      {/* v2.0 — Duplicate Selected Insurance: confirmation (COEMS-26471 criterion 1) */}
+      {isV2 && (
+        <Dialog open={duplicateOpen} onOpenChange={setDuplicateOpen}>
+          <DialogContent className="max-w-2xl z-[60]">
+            <DialogHeader>
+              <DialogTitle>Duplicate Selected Insurance</DialogTitle>
+              <DialogDescription>
+                One new insurance is created for each ticked insurance, with the next free Insurance No. and the status Foreseen.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="max-h-64 overflow-y-auto border border-gray-200 rounded-md">
+              <table className="w-full text-left text-[13px]">
+                <thead className="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
+                  <tr>
+                    <th className="px-3 py-2">Insurance No.</th><th className="px-3 py-2">Related To</th>
+                    <th className="px-3 py-2">Vessel</th><th className="px-3 py-2">Type of Cover</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {selectedPolicies.map((p) => (
+                    <tr key={p.id}>
+                      <td className="px-3 py-2 font-medium">{formatInsuranceNo(p.policyNo, true)}</td>
+                      <td className="px-3 py-2">{relatedToOf(p)}</td>
+                      <td className="px-3 py-2">{vesselOf({ ...p, insuranceCategory: relatedToOf(p) }) || "—"}</td>
+                      <td className="px-3 py-2">{p.typeOfCover || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDuplicateOpen(false)}>Cancel</Button>
+              <Button className="bg-blue-600 hover:bg-blue-700 text-white" onClick={handleDuplicate} disabled={selectedPolicies.length === 0}>Duplicate</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
