@@ -18,6 +18,7 @@ import { useVersion } from "../version-context";
 import { ArrivalDepartureReport } from "./arrival-departure-report";
 import { PortAgentSelect } from "./port-agent-select";
 import { EtaNoticeDialog, SentNoticeDialog } from "./eta-notice-dialog";
+import { NoonReportsButton } from "./noon-reports-dialog";
 import { cardDates, dueFixtures, expiredNotices, findPortCall, findVoyage, fmtCard, fmtDate, fmtDT, nowIso, portDays, portsFor, readyNotices, useEtaState, type EtaVoyage, type PortCall, type SentNotice } from "./eta-notice-store";
 
 // Replaces the route list of the Voyage detail with the shared ETA-notice port calls (v2.0 only).
@@ -701,6 +702,8 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
               </PopoverContent>
             </Popover>
           )}
+          {/* v2.0 — Noon Reports: the noon reports received for this voyage (voyage start to the ATS of its last port) */}
+          {isV2 && <NoonReportsButton voyageNumber={voyage.number} vessel={voyage.vessel} startDate={data.startDate} endDate={data.endDate} />}
           <button className="p-1 hover:bg-gray-100 rounded text-gray-600"><Download className="size-4" /></button>
           <button className="p-1 hover:bg-gray-100 rounded text-gray-600"><Flag className="size-4" /></button>
           <button className="p-1 hover:bg-gray-100 rounded text-gray-600"><Maximize2 className="size-4" /></button>
