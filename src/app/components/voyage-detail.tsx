@@ -702,12 +702,12 @@ export function VoyageDetail({ voyage, onClose, version = 'v1' }: VoyageDetailPr
               </PopoverContent>
             </Popover>
           )}
-          {/* v2.0 — Noon Reports: the noon reports received for this voyage (voyage start to the ATS of its last port) */}
-          {isV2 && <NoonReportsButton voyageNumber={voyage.number} vessel={voyage.vessel} startDate={data.startDate} endDate={data.endDate} />}
           <button className="p-1 hover:bg-gray-100 rounded text-gray-600"><Download className="size-4" /></button>
           <button className="p-1 hover:bg-gray-100 rounded text-gray-600"><Flag className="size-4" /></button>
           <button className="p-1 hover:bg-gray-100 rounded text-gray-600"><Maximize2 className="size-4" /></button>
           <button className="p-1 hover:bg-gray-100 rounded text-gray-600"><MoreVertical className="size-4" /></button>
+          {/* v2.0 — Noon Reports: text button next to Fuel Bunker Changes; the noon reports received for this voyage (voyage start to the ATS of its last port) */}
+          {isV2 && <NoonReportsButton voyageNumber={voyage.number} vessel={voyage.vessel} startDate={data.startDate} endDate={data.endDate} />}
           <button className="text-xs font-medium px-2 py-1 bg-white border border-gray-300 rounded shadow-sm flex items-center gap-1 text-gray-700">
             <List className="size-3" />
             Fuel Bunker Changes

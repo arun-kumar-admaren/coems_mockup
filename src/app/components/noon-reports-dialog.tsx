@@ -1,10 +1,10 @@
 import React from "react";
-import { Eye, Ship } from "lucide-react";
+import { Eye } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cn } from "./ui/utils";
 import { fmtNum, fmtPositionDM, fmtReportDate, fmtUtc, noonReportsForVoyage, noonSummary, type NoonReport } from "./noon-report-data";
 
-// Voyage header (v2.0): the "Noon Reports" toolbar icon, the list of the voyage's noon reports
+// Voyage header (v2.0): the "Noon Reports" text button, the list of the voyage's noon reports
 // (Date, Source, Summary, Eye) and the detail pop-up opened from the Eye icon.
 
 const SOURCE_STYLE: Record<string, string> = {
@@ -112,8 +112,8 @@ export function NoonReportsButton({ voyageNumber, vessel, startDate, endDate }: 
 
   return (
     <>
-      <button type="button" title="Noon Reports" aria-label="Noon Reports" onClick={() => setOpen(true)} className="p-1 hover:bg-gray-100 rounded text-gray-600">
-        <Ship className="size-4" />
+      <button type="button" onClick={() => setOpen(true)} className="text-xs font-medium px-2 py-1 bg-white border border-gray-300 rounded shadow-sm flex items-center gap-1 text-gray-700 hover:bg-gray-50">
+        Noon Reports
       </button>
 
       <Dialog open={open} onOpenChange={(o) => { if (!o) { setOpen(false); setPreview(null); } }}>
