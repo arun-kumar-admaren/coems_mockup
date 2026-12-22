@@ -3,11 +3,12 @@ import { ChevronLeft } from "lucide-react";
 import { SettingsVessels } from "./settings-vessels";
 import { SettingsIntegrations, EmailAccountEntry } from "./settings-integrations";
 import { PortAgency } from "./port-agency";
+import { SettingsEwriLocations } from "./settings-ewri-locations";
 import { useVersion } from "../version-context";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type SettingsView = "home" | "vessels" | "integrations" | "port-agency";
+type SettingsView = "home" | "vessels" | "integrations" | "port-agency" | "ewri-locations";
 
 // ─── Data ─────────────────────────────────────────────────────────────────────
 
@@ -63,22 +64,30 @@ export function Settings({ onBack, emailAccounts, onEmailAccountsChange }: Setti
   const [view, setView] = useState<SettingsView>("home");
   const isV2 = useVersion() === "2.0";
 
-  const sections = SECTIONS.map((section) =>
-    section.title === "Administration" && isV2
-      ? {
-          ...section,
-          items: [
-            ...section.items,
-            { id: "integrations", label: "Integrations", desc: "Manage third-party service connections" },
-          ],
-        }
-      : section
-  );
+  const sections = [
+    ...SECTIONS.map((section) =>
+      section.title === "Administration" && isV2
+        ? {
+            ...section,
+            items: [
+              ...section.items,
+              { id: "integrations", label: "Integrations", desc: "Manage third-party service connections" },
+            ],
+          }
+        : section
+    ),
+    // v2.0 only: the list behind the Location(s) field of an EWRI insurance (COEMS-26474)
+    ...(isV2 ? [{
+      title: "Insurance",
+      items: [{ id: "ewri-locations", label: "EWRI Locations", desc: "List of locations for Extra War Risk insurance" }],
+    }] : []),
+  ];
 
   const handleCardClick = (id: string) => {
     if (id === "own-vessels") setView("vessels");
     if (id === "integrations") setView("integrations");
     if (id === "port-agency" && isV2) setView("port-agency"); // v2.0 only: Port Agency - Updates
+    if (id === "ewri-locations" && isV2) setView("ewri-locations"); // v2.0 only: Insurance Financials
     // other cards: placeholder — no-op for now
   };
 
@@ -88,6 +97,10 @@ export function Settings({ onBack, emailAccounts, onEmailAccountsChange }: Setti
 
   if (view === "port-agency") {
     return <PortAgency onBack={() => setView("home")} />;
+  }
+
+  if (view === "ewri-locations") {
+    return <SettingsEwriLocations onBack={() => setView("home")} />;
   }
 
   if (view === "integrations") {

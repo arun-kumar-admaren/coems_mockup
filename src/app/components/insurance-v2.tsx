@@ -34,8 +34,13 @@ export const ENTITY_COVERS = ["Transport insurance", "Professional indemnity"];
 
 // Criterion 4: Entity → only Transport insurance / Professional indemnity; Vessel → all other
 // covers incl. the new War Buy Back; Fixture → the same list without War Buy Back.
+// COEMS-26474 criterion 14: Hull and Machinery (H&M) and Increased Value (IV) are one Type of Cover.
+export const COVER_HMIV = "Hull and Machinery (H&M) + Increased Value (IV)";
+export const coverV2 = (t: string) =>
+  t === "Hull and Machinery (H&M)" || t === "Increased Value (IV)" ? COVER_HMIV : t;
+
 export function coversFor(relatedTo: string): string[] {
-  const others = TYPE_OF_COVER_V2.filter((c) => !ENTITY_COVERS.includes(c));
+  const others = TYPE_OF_COVER_V2.map(coverV2).filter((c, i, a) => a.indexOf(c) === i && !ENTITY_COVERS.includes(c));
   if (relatedTo === "Entity") return ENTITY_COVERS;
   if (relatedTo === "Vessel") return [...others, "War Buy Back"];
   if (relatedTo === "Fixture") return others;
@@ -300,7 +305,7 @@ export function HistoryDialog({
   const sorted = [...entries].sort((a, b) => (a.at < b.at ? 1 : -1));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl max-h-[80vh] overflow-y-auto z-[60]">
+      <DialogContent className="max-w-xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>History</DialogTitle>
           <DialogDescription>Every change on this insurance, newest first.</DialogDescription>

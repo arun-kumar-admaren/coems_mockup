@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import {
@@ -13,10 +13,13 @@ import {
 } from "./ui/dialog";
 import {
   CURRENT_USER, INSURERS_V2, DOCUMENT_OWNERS, coversFor, FIXTURE_SCOPE_OPTIONS, isScope,
-  relatedToOf, hasVoyage, effDates, vesselOf, fmtDate,
+  relatedToOf, hasVoyage, effDates, vesselOf, fmtDate, coverV2, COVER_HMIV,
   ReadOnlyDate, ReadOnlyText, DateText, SearchableSelect, MultiVesselSelect, NotesTab, HistoryDialog,
   type InsNote, type InsHistory,
 } from "./insurance-v2";
+import {
+  FinancialsV2, LEGACY_COVERS, VESSEL_GT, finHasValues, prefillFor, setUsedLocations, type Fin,
+} from "./insurance-financials-v2";
 import {
   Sheet,
   SheetContent,
@@ -261,6 +264,8 @@ interface InsuranceRecord {
   plannedEndDate?: string;
   notes?: InsNote[];
   history?: InsHistory[];
+  fin?: Fin;                    // COEMS-26474: the values of the Financials tab (per Type of Cover)
+  payment?: string;             // Yearly / Quarterly / Bi-annual / On demand
 }
 
 // ─── Empty form ───────────────────────────────────────────────────────────────
@@ -331,6 +336,8 @@ const EMPTY_FORM: Omit<InsuranceRecord, "id" | "createdAt"> = {
   documentOwner: "UHL HQ Chartering",
   plannedStartDate: "",
   plannedEndDate: "",
+  fin: {},
+  payment: "",
 };
 
 // Version 2.0 — reset applied to every Financials field belonging to any of the 6
@@ -465,7 +472,52 @@ const V2_SEEDS: InsuranceRecord[] = [
     typeOfCover: "Protection & Indemnity (P&I)", insurerClub: "London P&I", broker: "Global Marine Insurance",
     insuranceStatus: "Active", policyStartDate: "2026-02-20", policyEndDate: "2027-02-19",
   }),
+  // COEMS-26474 demo records: a War Risk insurance and the EWRI of the same vessel (the EWRI reads the
+  // War Risk sums), an ECL / ECC, and an older Loss of Hire insurance without an Insurer / Club
+  // (a Duplicate of it fails, COEMS-26471 criterion 1).
+  mkV2("ins-10", "2026-11-21", {
+    policyNo: "INS-2026-010", insuranceCategory: "Vessel", vessel: "MV OCEAN STAR", typeOfCover: "War Risk",
+    insurerClub: "North Standard", broker: "Maritime Insurance Brokers", insuranceStatus: "Active",
+    policyStartDate: "2026-01-01", policyEndDate: "2026-12-31", currency: "USD",
+  }),
+  mkV2("ins-11", "2026-11-22", {
+    policyNo: "INS-2026-011", insuranceCategory: "Vessel", vessel: "MV OCEAN STAR", typeOfCover: "Extra War Risk insurance (EWRI)",
+    insurerClub: "North Standard", broker: "Maritime Insurance Brokers", insuranceStatus: "Active",
+    policyStartDate: "2026-03-01", policyEndDate: "2026-08-31", currency: "USD",
+  }),
+  mkV2("ins-12", "2026-11-23", {
+    policyNo: "INS-2026-012", insuranceCategory: "Fixture", fixture: "AEW-F-2026-407", vessel: "MV ATLANTIC PRIDE",
+    typeOfCover: "Extended Contractual Liability (ECL) / Extended Cargo Cover (ECC)", insurerClub: "London P&I",
+    broker: "Global Marine Insurance", insuranceStatus: "Active", currency: "USD",
+  }),
+  mkV2("ins-13", "2026-11-24", {
+    policyNo: "INS-2026-013", insuranceCategory: "Vessel", vessel: "MV ATLANTIC PRIDE", typeOfCover: "Loss of Hire (LOH)",
+    insurerClub: "", insuranceStatus: "Active", policyStartDate: "2026-01-01", policyEndDate: "2026-12-31", currency: "USD",
+  }),
 ];
+
+// COEMS-26474: Financials values of the demo records, per Type of Cover.
+const SEED_FIN: Record<string, { fin: Fin; payment?: string; deductible?: number }> = {
+  "ins-1": { payment: "Yearly", deductible: 63975, fin: {
+    hmSum: 40312500, disb: 0, ftl: 0, equip: 0, far: 0, ivTotal: 13437500, uwHm: "Gard", uwHmPct: 60, uwIv: "Gard", uwIvPct: 60,
+    hmRate: 0.18, ivRate: 0.12, pbcc: 5000, pbccNote: "Continuity credit 2025", taxHmRate: 3, taxIvRate: 3 } },
+  "ins-2": { payment: "Quarterly", fin: { premium: 23539, taxRate: 3 } },
+  "ins-4": { payment: "Yearly", deductible: 10000, fin: { limit: 5000000, premium: 12000 } },
+  "ins-5": { payment: "Yearly", deductible: 5000, fin: { limit: 2000000, risk: "Professional liability", activity: "Chartering and brokerage", premium: 8500 } },
+  "ins-6": { payment: "On demand", deductible: 1000, fin: { dailySum: 5000, rate: 1.1684, ncbPct: 10, taxRate: 19 } },
+  "ins-7": { payment: "Yearly", deductible: 63975, fin: { premium: 23539, taxRate: 3 } },
+  "ins-8": { payment: "Yearly", deductible: 0, fin: { premium: 15000, taxRate: 0 } },
+  "ins-9": { payment: "Yearly", deductible: 63975, fin: {
+    premEx: 520000, riInc: 30000, riRate: 1.2, ogd: 10, ogdNote: "10% PB (London)", taxRate: 3 } },
+  "ins-10": { payment: "Yearly", deductible: 0, fin: {
+    warHm: 36000000, warIv: 4000000, uw: "North Standard", uwPct: 100, warRate: 0.03, warLohDaily: 25000,
+    warLohBasis0: 1, warLohBasis1: 180, warLohBasis2: 180, warLohBasis3: 180, warLohTsi: 5000000 } },
+  "ins-11": { payment: "On demand", deductible: 0, fin: {
+    hmApRate: 0.05, ivApRate: 0.05, lohApRate: 0.04, locs: ["Gulf of Aden", "Red Sea"], daysCovered: 30, dedDays: 3, ncbPct: 10, taxRate: 5 } },
+  "ins-12": { payment: "Yearly", deductible: 0, fin: { declIncl: 20, premium: 35000, extraRate: 2333, declUsed: 23 } },
+  "ins-13": { payment: "Yearly", deductible: 63975, fin: {
+    daily: 8877, basis0: 14, basis1: 270, basis2: 270, uw: "Gard", uwPct: 20, rate: 0.87, taxRate: 3 } },
+};
 
 const SEED_NOTES: Record<string, InsNote[]> = {
   "ins-1": [
@@ -478,9 +530,15 @@ const SEED_ALL: InsuranceRecord[] = [...INITIAL_DATA, ...V2_SEEDS].map((p, i) =>
   ...p,
   seq: i + 1,
   documentOwner: p.documentOwner ?? "UHL HQ Chartering",
+  fin: SEED_FIN[p.id]?.fin ?? {},
+  payment: SEED_FIN[p.id]?.payment ?? "",
+  deductible: p.v2Only ? (SEED_FIN[p.id]?.deductible ?? p.deductible) : p.deductible,
   notes: SEED_NOTES[p.id] ?? [],
   history: [{ id: `h-${p.id}`, user: "System", at: `${p.createdAt}T09:00`, type: "Created" as const, field: "Insurance created" }],
 }));
+// Settings > EWRI Locations needs to know which locations are already selected in an EWRI insurance,
+// also when the Insurance screen has not been opened yet.
+setUsedLocations([...new Set(SEED_ALL.flatMap((p) => (p.typeOfCover === "Extra War Risk insurance (EWRI)" ? p.fin?.locs ?? [] : [])))].sort());
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -589,6 +647,8 @@ export function Insurance() {
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null); // COEMS-26471: all-or-nothing failure message
+  const [pendingCover, setPendingCover] = useState<string | null>(null); // COEMS-26474 criterion 3: cover change pop-up
   const [multiVessels, setMultiVessels] = useState(false);
   const [vesselList, setVesselList] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -608,7 +668,7 @@ export function Insurance() {
         p.policyNo.toLowerCase().includes(q) ||
         formatInsuranceNo(p.policyNo, isV2).toLowerCase().includes(q) ||
         (!isV2 && p.insuranceCategory.toLowerCase().includes(q)) ||
-        p.typeOfCover.toLowerCase().includes(q) ||
+        (isV2 ? coverV2(p.typeOfCover) : p.typeOfCover).toLowerCase().includes(q) ||
         p.insurerClub.toLowerCase().includes(q) ||
         p.broker.toLowerCase().includes(q) ||
         p.vessel.toLowerCase().includes(q) ||
@@ -663,7 +723,11 @@ export function Insurance() {
 
   const handleOpenEdit = (p: InsuranceRecord) => {
     const { id: _id, createdAt: _c, ...rest } = p;
-    setFormData(rest);
+    // v2.0: Intended Vessel is removed, so an older record shows its former Intended Vessel as the Related Vessel.
+    setFormData(isV2 ? {
+      ...rest, typeOfCover: coverV2(rest.typeOfCover), fin: rest.fin ?? {}, payment: rest.payment ?? "",
+      vessel: relatedToOf(p) === "Entity" ? "" : (rest.vessel && rest.vessel !== "none" ? rest.vessel : vesselOf({ ...p, insuranceCategory: relatedToOf(p) })),
+    } : rest);
     setEditingId(p.id);
     setMultiVessels(false);
     setVesselList([]);
@@ -677,8 +741,9 @@ export function Insurance() {
       const shown = effDates(prev);
       const next = { ...prev, insuranceCategory: v };
       // A Type of Cover that is not offered for the new value is cleared.
+      // (COEMS-26474 criterion 3: its Financials values are cleared with it, without a question.)
       if (prev.typeOfCover !== "none" && !coversFor(v).includes(prev.typeOfCover)) {
-        Object.assign(next, { typeOfCover: "none", ...FINANCIALS_GROUP_FIELD_RESET });
+        Object.assign(next, { typeOfCover: "none", fin: {}, ...FINANCIALS_GROUP_FIELD_RESET });
       }
       if (v === "Entity") {
         Object.assign(next, { fixture: "", vessel: "" });
@@ -686,13 +751,21 @@ export function Insurance() {
       if (v !== "Fixture") {
         // Planned dates exist only on Fixture insurances.
         Object.assign(next, { plannedStartDate: "", plannedEndDate: "" });
-        // Leaving a fixture insurance: the dates it showed become typed dates.
-        if (relatedToOf(prev) === "Fixture") Object.assign(next, { policyStartDate: shown.from.value, policyEndDate: shown.to.value });
+        // Leaving a fixture insurance: an actual date (black) becomes a typed date; a date that is only an
+        // expected date (grey) is not kept, the field becomes empty (COEMS-26472 criterion 4, QA point 1).
+        if (relatedToOf(prev) === "Fixture") Object.assign(next, {
+          policyStartDate: shown.from.grey ? "" : shown.from.value,
+          policyEndDate: shown.to.grey ? "" : shown.to.value,
+        });
       } else {
         // Dates follow the voyage again: typed dates are discarded.
         Object.assign(next, { policyStartDate: "", policyEndDate: "" });
         if (prev.fixture && hasVoyage({ insuranceCategory: "Fixture", fixture: prev.fixture }) && vesselOf({ ...prev, insuranceCategory: "Fixture" })) {
           next.vessel = vesselOf({ ...prev, insuranceCategory: "Fixture" });
+        } else if (!editingId && !prev.fixture) {
+          // New overlay, no fixture or scope selected yet: on a Fixture the vessel is read-only and follows the
+          // fixture, so it is empty until one is selected (COEMS-26472 criterion 4, QA point 3).
+          next.vessel = "";
         }
       }
       if (relatedToOf(prev) === "Entity" && v !== "Entity") Object.assign(next, { fixture: "", vessel: "" });
@@ -744,8 +817,65 @@ export function Insurance() {
     else if (!coversFor(relNow).includes(formData.typeOfCover)) v2Missing.push("Type of Cover (not offered for " + relNow + ")");
     if (!formData.insurerClub || formData.insurerClub === "none") v2Missing.push("Insurer / Club");
     if (!formData.insuranceStatus || formData.insuranceStatus === "none") v2Missing.push("Insurance Status");
+    if (!(formData.documentOwner ?? DOCUMENT_OWNERS[0])) v2Missing.push("Document Owner"); // QA point 5
   }
   const canSave = !isV2 || v2Missing.length === 0;
+
+  // ── v2.0 Financials tab (COEMS-26474) ────────────────────────────────────────
+  const isLegacyCover = LEGACY_COVERS.includes(formData.typeOfCover);
+  const legacyHasValues = (f: typeof formData) =>
+    [f.sumInsured, f.totalSumInsured, f.dailyIndemnity, f.premiumRate, f.annualPremium, f.taxRate, f.taxAmount, f.totalPremiumInclTax]
+      .some((x) => Number(x) > 0) || !!f.basisTerms;
+  const coverHasValues = (f: typeof formData) =>
+    LEGACY_COVERS.includes(f.typeOfCover) ? legacyHasValues(f) : finHasValues(f.typeOfCover, f.fin);
+  const applyCover = (v: string) => setFormData((prev) => {
+    const pre = prefillFor(v);
+    return {
+      ...prev, typeOfCover: v, ...FINANCIALS_GROUP_FIELD_RESET, fin: { ...pre.fin },
+      // CCC: Gard, ECL / ECC: London P&I (criteria 22 and 23)
+      ...(pre.insurer ? { insurerClub: pre.insurer } : {}),
+      ...(LEGACY_COVERS.includes(prev.typeOfCover) ? { sumInsured: 0, dailyIndemnity: 0, basisTerms: "", premiumRate: 0, annualPremium: 0, taxRate: 0 } : {}),
+    };
+  });
+  const handleCoverChange = (v: string) => {
+    if (!isV2) { updateField("typeOfCover", v); return; }
+    if (v === formData.typeOfCover) return;
+    if (coverHasValues(formData)) setPendingCover(v); // "The Financials values of the former cover will be removed. Continue?"
+    else applyCover(v);
+  };
+  // The EWRI reads the sums of the War Risk insurance of the same vessel whose period contains its Effective From.
+  const ewriSource: Fin | null = (() => {
+    if (formData.typeOfCover !== "Extra War Risk insurance (EWRI)") return null;
+    const from = effDates({ ...formData, insuranceCategory: relNow }).from.value;
+    const ves = vesselNow;
+    const hit = allPolicies.find((p) =>
+      p.typeOfCover === "War Risk" && p.id !== editingId && !!ves && vesselOf(p) === ves &&
+      !!from && p.policyStartDate <= from && from <= p.policyEndDate);
+    return hit ? (hit.fin ?? {}) : null;
+  })();
+  const renderFinancials = () => isV2 ? (
+    <FinancialsV2
+      cover={formData.typeOfCover}
+      fin={formData.fin ?? {}}
+      onFin={(fin) => updateField("fin", fin)}
+      currency={formData.currency}
+      onCurrency={(c) => updateField("currency", c)}
+      deductible={formData.deductible}
+      onDeductible={(d) => updateField("deductible", d)}
+      payment={formData.payment ?? ""}
+      onPayment={(p) => updateField("payment", p)}
+      gt={vesselNow ? (VESSEL_GT[vesselNow] ?? null) : null}
+      insurer={formData.insurerClub}
+      ewri={ewriSource}
+      hasEwriSource={!!ewriSource}
+      canAddLocation
+      legacy={legacyFinancialsJsx}
+    />
+  ) : null;
+  // Locations that are selected in an EWRI cannot be deleted in Settings (COEMS-26474 criterion 18).
+  useEffect(() => {
+    setUsedLocations([...new Set(allPolicies.flatMap((p) => (p.typeOfCover === "Extra War Risk insurance (EWRI)" ? p.fin?.locs ?? [] : [])))].sort());
+  }, [allPolicies]);
 
   // ── v2.0 Notes tab (COEMS-26473) — saved straight to the insurance, with History entries ──
   const editingRecord = allPolicies.find((p) => p.id === editingId);
@@ -782,7 +912,28 @@ export function Insurance() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const selectedPolicies = policies.filter((p) => selectedIds.includes(p.id));
 
+  // COEMS-26471 criterion 1: a copy must meet the mandatory fields of COEMS-26472 (criterion 11), otherwise
+  // none of the copies is created (all or nothing).
+  const missingFor = (p: InsuranceRecord) => {
+    const rel = relatedToOf(p);
+    const m: string[] = [];
+    if (!rel || rel === "none") m.push("Related To");
+    if (rel === "Fixture" && !p.fixture) m.push("Related Fixture / Scope");
+    if ((rel === "Vessel" || rel === "Fixture") && !vesselOf({ ...p, insuranceCategory: rel })) m.push("Related Vessel");
+    if (!p.typeOfCover || p.typeOfCover === "none") m.push("Type of Cover");
+    if (!p.insurerClub || p.insurerClub === "none") m.push("Insurer / Club");
+    if (!p.insuranceStatus || p.insuranceStatus === "none") m.push("Insurance Status");
+    return m;
+  };
+
   const handleDuplicate = () => {
+    if (selectedPolicies.some((src) => missingFor(src).length > 0)) {
+      setDuplicateOpen(false);
+      setBanner(null);
+      setBannerError("No insurance was created. The selected insurances could not be duplicated. Please try again.");
+      return;
+    }
+    setBannerError(null);
     let n = highestNo();
     let seq = nextSeq();
     const today = new Date().toISOString().slice(0, 10);
@@ -991,7 +1142,7 @@ export function Insurance() {
       case "relatedTo": return <span className="text-gray-700">{relatedToOf(p) || "—"}</span>;
       case "vessel": return vesselOf({ ...p, insuranceCategory: relatedToOf(p) }) || dash;
       case "fixture": return relatedToOf(p) === "Entity" || p.fixture === "none" ? dash : (p.fixture || dash);
-      case "cover": return p.typeOfCover || dash;
+      case "cover": return coverV2(p.typeOfCover) || dash;
       case "insurer": return <span className="font-medium text-gray-700">{p.insurerClub || "—"}</span>;
       case "from": return <DateText shown={d.from} />;
       case "to": return <DateText shown={d.to} />;
@@ -1003,6 +1154,223 @@ export function Insurance() {
   const allVisibleSelected = filtered.length > 0 && filtered.every((p) => selectedIds.includes(p.id));
 
   // ── Render ─────────────────────────────────────────────────────────────────
+
+  // Today's generic Financials section: v1.0 as before, and in v2.0 only for CGL and Extended Crew Cover (COEMS-26474 criterion 26)
+  const legacyFinancialsJsx = (
+              <div>
+                <SectionHeader>Financials</SectionHeader>
+
+                <SubHeader>Coverage Values</SubHeader>
+                <div className="grid grid-cols-3 gap-4 mb-6">
+                  <div className="space-y-2">
+                    <Label>Currency</Label>
+                    <Select value={formData.currency} onValueChange={(v) => updateField("currency", v)}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="USD">USD</SelectItem>
+                        <SelectItem value="EUR">EUR</SelectItem>
+                        <SelectItem value="GBP">GBP</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Common to both versions — the only Sum Insured field. Used directly as the H&M+IV
+                      formulas' insured value (H&M Premium, TSI, War H&M mirror) when H&M/IV/War is the
+                      active Type of Cover; otherwise it's just a plain constant field, same as Deductible
+                      (client follow-up: constant fields, same validation as before, no hiding). */}
+                  <CurrencyInput label="Sum Insured" value={formData.sumInsured} onChange={(v) => updateField("sumInsured", v)} currency={formData.currency} mandatory={!isV2} />
+                  {/* Always shown (client follow-up: constant, not hidden). Calculated when the active Type of
+                      Cover's fields already model Sum Insured (H&M+IV, War, LoH); manual entry otherwise
+                      (P&I, Strike & Delay, Extended Covers, or no Type of Cover selected). */}
+                  {isV2 && groupHasOwnSumInsured ? (
+                    <CalculatedField label="Total Sum Insured (TSI)" value={calcTsi} currency={formData.currency} formula="= Sum Insured + IV Total" />
+                  ) : (
+                    <CurrencyInput label="Total Sum Insured (TSI)" value={formData.totalSumInsured} onChange={(v) => updateField("totalSumInsured", v)} currency={formData.currency} />
+                  )}
+                  {/* Common to both versions — the only Deductible field. PA Deductible was removed from
+                      the Hull & Machinery + Increased Value group to avoid the two duplicating each other
+                      (client follow-up). Same mandatory validation in both versions. */}
+                  <CurrencyInput label="Deductible" value={formData.deductible} onChange={(v) => updateField("deductible", v)} currency={formData.currency} mandatory={!isV2} />
+
+                  <div className="space-y-2">
+                    <Label className="flex items-center gap-1">
+                      Daily Indemnity (LoH)
+                      {isLoH && <span className="text-red-500">*</span>}
+                    </Label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 font-medium select-none">{formData.currency}</span>
+                      <Input
+                        type="number" min={0}
+                        value={formData.dailyIndemnity || ""}
+                        onChange={(e) => updateField("dailyIndemnity", Number(e.target.value))}
+                        className="pl-11"
+                        placeholder="e.g. 22000"
+                      />
+                    </div>
+                    {isLoH && !formData.dailyIndemnity && (
+                      <p className="text-[10px] text-amber-500">Required for LoH cover</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="flex items-center gap-1">
+                      Basis / Terms
+                      {isLoH && <span className="text-[10px] font-normal text-gray-400 ml-1">(LoH)</span>}
+                    </Label>
+                    <input
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      value={formData.basisTerms}
+                      onChange={(e) => updateField("basisTerms", e.target.value)}
+                      placeholder="e.g. 14/180/180"
+                    />
+                  </div>
+                </div>
+
+                <SubHeader>Premium Details</SubHeader>
+                <div className="grid grid-cols-2 gap-4">
+                  {/* Common to both versions — always shown regardless of Type of Cover, same as Tax Rate (%) (client follow-up: constant fields, not conditional) */}
+                  <PercentInput label="Premium Rate (%)" value={formData.premiumRate} onChange={(v) => updateField("premiumRate", v)} placeholder="e.g. 0.181992" />
+                  <CurrencyInput label="Annual Premium" value={formData.annualPremium} onChange={(v) => updateField("annualPremium", v)} currency={formData.currency} />
+                  <PercentInput label="Tax Rate (%)" value={formData.taxRate} onChange={(v) => updateField("taxRate", v)} placeholder="e.g. 3" />
+                  {/* Always shown (client follow-up: constant, not hidden). Calculated when the active Type of Cover's
+                      fields already have their own Tax breakdown (H&M+IV, LoH, P&I, Strike & Delay, Extended Covers);
+                      manual entry for War Risk (no Tax/Total in the source workbook) or no Type of Cover selected. */}
+                  {isV2 && groupHasOwnTaxAndTotal ? (
+                    <CalculatedField label="Tax Amount" value={calcTaxAmount} currency={formData.currency} formula="= sum of the active Type of Cover's Tax field(s)" />
+                  ) : (
+                    <CurrencyInput label="Tax Amount" value={formData.taxAmount} onChange={(v) => updateField("taxAmount", v)} currency={formData.currency} />
+                  )}
+                  <div className="col-span-2">
+                    {isV2 && groupHasOwnTaxAndTotal ? (
+                      <CalculatedField label="Total Premium Incl. Tax" value={calcTotalPremiumInclTax} currency={formData.currency} formula="= sum of the active Type of Cover's Total field(s)" />
+                    ) : (
+                      <CurrencyInput label="Total Premium Incl. Tax" value={formData.totalPremiumInclTax} onChange={(v) => updateField("totalPremiumInclTax", v)} currency={formData.currency} />
+                    )}
+                  </div>
+
+                  {/* Version 2.0 — dynamic per-cover-type fields (COEMS-21212, client follow-up: no
+                      grouping/collapsible UI — the fields for the selected Type of Cover simply appear
+                      here, directly under Premium Details. The 6-way grouping still exists in the code
+                      to decide WHICH fields to show for a given Type of Cover (reusing the same mapping
+                      as before); it's just no longer a visible accordion. */}
+                  {isV2 && activeFinancialsGroups.includes("hm") && (<>
+                    {primaryFinancialsGroup === "war" && (
+                      <p className="col-span-2 text-xs text-gray-400 italic -mb-2">
+                        War Risk premium is calculated from Sum Insured / IV Total above. Hull &amp; Machinery / Increased Value fields below are that cover's own details.
+                      </p>
+                    )}
+                    <CurrencyInput label="Disbursements" value={formData.hmDisbursements ?? 0} onChange={(v) => updateField("hmDisbursements", v)} currency={formData.currency} />
+                    <CurrencyInput label="Freight Total Loss" value={formData.hmFreightTotalLoss ?? 0} onChange={(v) => updateField("hmFreightTotalLoss", v)} currency={formData.currency} />
+                    <CurrencyInput label="Equipment (H&M)" value={formData.hmEquipment ?? 0} onChange={(v) => updateField("hmEquipment", v)} currency={formData.currency} />
+                    <CurrencyInput label="Freight All Risks" value={formData.hmFreightAllRisks ?? 0} onChange={(v) => updateField("hmFreightAllRisks", v)} currency={formData.currency} />
+                    <CurrencyInput label="IV Total" value={formData.hmIvTotal ?? 0} onChange={(v) => updateField("hmIvTotal", v)} currency={formData.currency} />
+                    <CurrencyInput label="AMD" value={formData.hmAmd ?? 0} onChange={(v) => updateField("hmAmd", v)} currency={formData.currency} />
+                    <div className="space-y-2">
+                      <Label>Leading H&M Underwriter</Label>
+                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.hmLeadingHmUnderwriter ?? ""} onChange={(e) => updateField("hmLeadingHmUnderwriter", e.target.value)} placeholder="e.g. Gard M&E" />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Leading IV Underwriter</Label>
+                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.hmLeadingIvUnderwriter ?? ""} onChange={(e) => updateField("hmLeadingIvUnderwriter", e.target.value)} placeholder="e.g. Gard M&E" />
+                    </div>
+                    <PercentInput label="H&M Rate (%)" value={formData.hmRate ?? 0} onChange={(v) => updateField("hmRate", v)} />
+                    <PercentInput label="IV Rate (%)" value={formData.hmIvRate ?? 0} onChange={(v) => updateField("hmIvRate", v)} />
+                    <CalculatedField label="H&M Premium" value={calcHmPremium} currency={formData.currency} formula="= ROUND(Sum Insured × H&M Rate %, 0)" />
+                    <CurrencyInput label="Upfront Performance Bonus (PB/CC)" value={formData.hmUpfrontPerformanceBonus ?? 0} onChange={(v) => updateField("hmUpfrontPerformanceBonus", v)} currency={formData.currency} />
+                    <CalculatedField label="H&M Premium Net of Upfront Performance Bonus" value={calcHmPremiumNetOfUpb} currency={formData.currency} formula="= H&M Premium − Upfront Performance Bonus (PB/CC)" />
+                    <CalculatedField label="IV Premium" value={calcIvPremium} currency={formData.currency} formula="= ROUND(IV Total × IV Rate %, 0)" />
+                    <CalculatedField label="Tax H&M" value={calcHmTax} currency={formData.currency} formula="= ROUND(H&M Premium Net of Upfront Performance Bonus × Tax Rate %, 2)" />
+                    <CalculatedField label="Tax IV" value={calcIvTax} currency={formData.currency} formula="= ROUND(IV Premium × Tax Rate %, 2)" />
+                    <CalculatedField label="Total Net Premium (H&M+IV)" value={calcHmTotalNetPremium} currency={formData.currency} formula="= H&M Premium Net of Upfront Performance Bonus + IV Premium" />
+                    {/* Total Gross Premium Incl. Tax (H&M+IV) is not shown separately — it's identical to
+                        the common Total Premium Incl. Tax field whenever H&M/IV is the only active cover. */}
+                  </>)}
+
+                  {isV2 && activeFinancialsGroups.includes("loh") && (<>
+                    <CalculatedField label="LoH Sum Insured" value={calcLohSumInsured} currency={formData.currency} formula="= 180 × Daily Indemnity (LoH)" />
+                    <div className="space-y-2">
+                      <Label>LoH Leading Underwriter</Label>
+                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.lohLeadingUnderwriter ?? ""} onChange={(e) => updateField("lohLeadingUnderwriter", e.target.value)} placeholder="e.g. Gard M&E" />
+                    </div>
+                    <PercentInput label="LoH Rate (%)" value={formData.lohRateNew ?? 0} onChange={(v) => updateField("lohRateNew", v)} />
+                    <CalculatedField label="LoH Premium" value={calcLohPremium} currency={formData.currency} formula="= ROUND(LoH Sum Insured × LoH Rate %, 0)" />
+                    {/* Tax (LoH) and Total Gross Premium Incl. Tax (LoH) are not shown separately — Loss of
+                        Hire is the only contributor when it's the active cover, so they're identical to the
+                        common Tax Amount / Total Premium Incl. Tax fields. */}
+                  </>)}
+
+                  {isV2 && activeFinancialsGroups.includes("war") && (<>
+                    {/* War H&M / War IV mirror Sum Insured / IV Total 1:1 in the source workbook. War TSI
+                        (their sum) is not shown separately — it's identical to the common Total Sum
+                        Insured (TSI) field whenever War Risk is the active cover. */}
+                    <CalculatedField label="War H&M (sum)" value={calcWarHm} currency={formData.currency} formula="= Sum Insured (mirror)" />
+                    <CalculatedField label="War IV (sum)" value={calcWarIv} currency={formData.currency} formula="= IV Total (mirror)" />
+                    <div className="space-y-2">
+                      <Label>War-Leading Underwriter</Label>
+                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.warLeadingUnderwriter ?? ""} onChange={(e) => updateField("warLeadingUnderwriter", e.target.value)} placeholder="e.g. NHC" />
+                    </div>
+                    <PercentInput label="War Rate (%)" value={formData.warRate ?? 0} onChange={(v) => updateField("warRate", v)} />
+                    <CurrencyInput label="War LoH Daily" value={formData.warLohDaily ?? 0} onChange={(v) => updateField("warLohDaily", v)} currency={formData.currency} />
+                    <div className="space-y-2">
+                      <Label>War LoH Basis</Label>
+                      <Input type="number" min={0} value={formData.warLohBasis ?? 0} onChange={(e) => updateField("warLohBasis", Number(e.target.value))} />
+                    </div>
+                    <CurrencyInput label="War LoH TSI" value={formData.warLohTsi ?? 0} onChange={(v) => updateField("warLohTsi", v)} currency={formData.currency} />
+                  </>)}
+
+                  {isV2 && activeFinancialsGroups.includes("pi") && (<>
+                    <div className="space-y-2">
+                      <Label>P&I Club</Label>
+                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.piClub ?? ""} onChange={(e) => updateField("piClub", e.target.value)} placeholder="e.g. Gard" />
+                    </div>
+                    <CurrencyInput label="Gross Premium P&I Incl. R/I" value={formData.piGrossPremiumInclRi ?? 0} onChange={(v) => updateField("piGrossPremiumInclRi", v)} currency={formData.currency} />
+                    {/* No Gross Tonnage (GT) field exists on the Insurance record yet, so this stays manual — flagged for follow-up */}
+                    <CurrencyInput label="Rate per GT Incl. R/I" value={formData.piRatePerGtInclRi ?? 0} onChange={(v) => updateField("piRatePerGtInclRi", v)} currency={formData.currency} />
+                    <CurrencyInput label="R/I (Reinsurance) Alone" value={formData.piRiAlone ?? 0} onChange={(v) => updateField("piRiAlone", v)} currency={formData.currency} />
+                    <CalculatedField label="10% OGD (Gard) / 10% PB (London)" value={calcPiOgdPb} currency={formData.currency} formula="= Gross Premium P&I Incl. R/I − Net Premium P&I" />
+                    <CalculatedField label="Net Premium P&I" value={calcPiNetPremium} currency={formData.currency} formula="= ROUND(Gross Premium P&I Incl. R/I × 0.9, 0)" />
+                    <CalculatedField label="Tax (P&I)" value={calcPiTax} currency={formData.currency} formula="= ROUND(Net Premium P&I × Tax Rate %, 2)" />
+                    <CalculatedField label="Total Premium Incl. Tax (P&I)" value={calcPiTotalPremiumInclTax} currency={formData.currency} formula="= Net Premium P&I + Tax (P&I)" />
+                    <CurrencyInput label="FD&D" value={formData.fdd ?? 0} onChange={(v) => updateField("fdd", v)} currency={formData.currency} />
+                    <CurrencyInput label="Premium FD&D" value={formData.fddPremium ?? 0} onChange={(v) => updateField("fddPremium", v)} currency={formData.currency} />
+                    <CalculatedField label="Tax (FD&D)" value={calcFddTax} currency={formData.currency} formula="= ROUND(Premium FD&D × Tax Rate %, 2)" />
+                    <CalculatedField label="Total (FD&D) - Total Gross Premium Incl. Tax" value={calcFddTotalGrossPremiumInclTax} currency={formData.currency} formula="= Premium FD&D + Tax (FD&D)" />
+                    <CurrencyInput label="C/L P&I" value={formData.clPi ?? 0} onChange={(v) => updateField("clPi", v)} currency={formData.currency} />
+                    <CurrencyInput label="Premium TCL P&I" value={formData.clPiPremium ?? 0} onChange={(v) => updateField("clPiPremium", v)} currency={formData.currency} />
+                    <CurrencyInput label="C/L FD&D" value={formData.clFdd ?? 0} onChange={(v) => updateField("clFdd", v)} currency={formData.currency} />
+                    <CurrencyInput label="Premium TCL FD&D" value={formData.clFddPremium ?? 0} onChange={(v) => updateField("clFddPremium", v)} currency={formData.currency} />
+                  </>)}
+
+                  {isV2 && activeFinancialsGroups.includes("sd") && (<>
+                    <div className="space-y-2">
+                      <Label>Insurer (Strike and Delay)</Label>
+                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.sdInsurer ?? ""} onChange={(e) => updateField("sdInsurer", e.target.value)} placeholder="e.g. NorthStandard" />
+                    </div>
+                    <CurrencyInput label="Daily Entered Sum" value={formData.sdDailyEnteredSum ?? 0} onChange={(v) => updateField("sdDailyEnteredSum", v)} currency={formData.currency} />
+                    <CurrencyInput label="Rate (Strike and Delay)" value={formData.sdRate ?? 0} onChange={(v) => updateField("sdRate", v)} currency={formData.currency} />
+                    <CalculatedField label="Premium (Strike and Delay)" value={calcSdPremium} currency={formData.currency} formula="= ROUND(Daily Entered Sum × Rate (Strike and Delay), 2)" />
+                    <CalculatedField label="Upfront NCB 10%" value={calcSdUpfrontNcb} currency={formData.currency} formula="= ROUND(Premium (Strike and Delay) × 10%, 2)" />
+                    <CalculatedField label="Premium Net of NCB" value={calcSdPremiumNetOfNcb} currency={formData.currency} formula="= Premium (Strike and Delay) − Upfront NCB 10%" />
+                    {/* Tax (Strike and Delay) and Premium Incl. Tax (Strike and Delay) are not shown
+                        separately — Strike and Delay is the only contributor when it's the active cover, so
+                        they're identical to the common Tax Amount / Total Premium Incl. Tax fields. */}
+                  </>)}
+
+                  {/* Replaces the old "Total insurance costs (rollup)" fields — those summed across all
+                      6 groups, which only made sense in the source Excel where one sheet tracks a
+                      vessel's entire multi-cover-type program side by side. Here one record = one Type
+                      of Cover, so a cross-group sum is meaningless; only the ECL/CCC/ECC cost figure
+                      (never a sum of other groups) carries over. */}
+                  {isV2 && activeFinancialsGroups.includes("ext") && (<>
+                    {/* References an external, non-vessel workbook in the source sheet — cannot be derived here, stays manual */}
+                    <CurrencyInput label="Cost of Extended Covers (ECL/CCC), Excl. Tax" value={formData.costExtendedCoversExclTax ?? 0} onChange={(v) => updateField("costExtendedCoversExclTax", v)} currency={formData.currency} />
+                    {/* Cost of Extended Covers (ECL/CCC), Incl. Tax is not shown separately — Extended Covers
+                        is the only contributor when it's the active cover, so it's identical to the common
+                        Total Premium Incl. Tax field. */}
+                  </>)}
+                </div>
+              </div>
+  );
 
   return (
     <div className="flex flex-col h-full bg-[#f8f9fa]">
@@ -1206,6 +1574,12 @@ export function Insurance() {
         </div>
       </div>
 
+      {bannerError && (
+        <div className="mx-5 mt-4 flex items-center justify-between rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">
+          <span>{bannerError}</span>
+          <button onClick={() => setBannerError(null)} aria-label="Dismiss"><X className="size-4" /></button>
+        </div>
+      )}
       {banner && (
         <div className="mx-5 mt-4 flex items-center justify-between rounded-md border border-green-200 bg-green-50 px-4 py-2.5 text-sm text-green-800">
           <span>{banner}</span>
@@ -1448,7 +1822,7 @@ export function Insurance() {
             {editingId && (
               <div className="border-b border-gray-200 mt-4">
                 <div className="flex space-x-6">
-                  {(isV2 ? ["Overview", "Legal Review", "Notes"] : ["Overview", "Legal Review"]).map((tab) => (
+                  {(isV2 ? ["Overview", "Financials", "Legal Review", "Notes"] : ["Overview", "Legal Review"]).map((tab) => (
                     <button
                       key={tab}
                       onClick={() => setActiveOverlayTab(tab)}
@@ -1591,7 +1965,7 @@ export function Insurance() {
                     <Label>Type of Cover <span className="text-red-500">*</span></Label>
                     <Select
                       value={formData.typeOfCover}
-                      onValueChange={(v) => setFormData((prev) => ({ ...prev, typeOfCover: v, ...FINANCIALS_GROUP_FIELD_RESET }))}
+                      onValueChange={handleCoverChange}
                     >
                       <SelectTrigger><SelectValue placeholder="Select type of cover" /></SelectTrigger>
                       <SelectContent>
@@ -1766,219 +2140,7 @@ export function Insurance() {
               </div>
 
               {/* ── 2. Financials ─────────────────────────────────────────────── */}
-              <div>
-                <SectionHeader>Financials</SectionHeader>
-
-                <SubHeader>Coverage Values</SubHeader>
-                <div className="grid grid-cols-3 gap-4 mb-6">
-                  <div className="space-y-2">
-                    <Label>Currency</Label>
-                    <Select value={formData.currency} onValueChange={(v) => updateField("currency", v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="USD">USD</SelectItem>
-                        <SelectItem value="EUR">EUR</SelectItem>
-                        <SelectItem value="GBP">GBP</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {/* Common to both versions — the only Sum Insured field. Used directly as the H&M+IV
-                      formulas' insured value (H&M Premium, TSI, War H&M mirror) when H&M/IV/War is the
-                      active Type of Cover; otherwise it's just a plain constant field, same as Deductible
-                      (client follow-up: constant fields, same validation as before, no hiding). */}
-                  <CurrencyInput label="Sum Insured" value={formData.sumInsured} onChange={(v) => updateField("sumInsured", v)} currency={formData.currency} mandatory />
-                  {/* Always shown (client follow-up: constant, not hidden). Calculated when the active Type of
-                      Cover's fields already model Sum Insured (H&M+IV, War, LoH); manual entry otherwise
-                      (P&I, Strike & Delay, Extended Covers, or no Type of Cover selected). */}
-                  {isV2 && groupHasOwnSumInsured ? (
-                    <CalculatedField label="Total Sum Insured (TSI)" value={calcTsi} currency={formData.currency} formula="= Sum Insured + IV Total" />
-                  ) : (
-                    <CurrencyInput label="Total Sum Insured (TSI)" value={formData.totalSumInsured} onChange={(v) => updateField("totalSumInsured", v)} currency={formData.currency} />
-                  )}
-                  {/* Common to both versions — the only Deductible field. PA Deductible was removed from
-                      the Hull & Machinery + Increased Value group to avoid the two duplicating each other
-                      (client follow-up). Same mandatory validation in both versions. */}
-                  <CurrencyInput label="Deductible" value={formData.deductible} onChange={(v) => updateField("deductible", v)} currency={formData.currency} mandatory />
-
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-1">
-                      Daily Indemnity (LoH)
-                      {isLoH && <span className="text-red-500">*</span>}
-                    </Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 font-medium select-none">{formData.currency}</span>
-                      <Input
-                        type="number" min={0}
-                        value={formData.dailyIndemnity || ""}
-                        onChange={(e) => updateField("dailyIndemnity", Number(e.target.value))}
-                        className="pl-11"
-                        placeholder="e.g. 22000"
-                      />
-                    </div>
-                    {isLoH && !formData.dailyIndemnity && (
-                      <p className="text-[10px] text-amber-500">Required for LoH cover</p>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label className="flex items-center gap-1">
-                      Basis / Terms
-                      {isLoH && <span className="text-[10px] font-normal text-gray-400 ml-1">(LoH)</span>}
-                    </Label>
-                    <input
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      value={formData.basisTerms}
-                      onChange={(e) => updateField("basisTerms", e.target.value)}
-                      placeholder="e.g. 14/180/180"
-                    />
-                  </div>
-                </div>
-
-                <SubHeader>Premium Details</SubHeader>
-                <div className="grid grid-cols-2 gap-4">
-                  {/* Common to both versions — always shown regardless of Type of Cover, same as Tax Rate (%) (client follow-up: constant fields, not conditional) */}
-                  <PercentInput label="Premium Rate (%)" value={formData.premiumRate} onChange={(v) => updateField("premiumRate", v)} placeholder="e.g. 0.181992" />
-                  <CurrencyInput label="Annual Premium" value={formData.annualPremium} onChange={(v) => updateField("annualPremium", v)} currency={formData.currency} />
-                  <PercentInput label="Tax Rate (%)" value={formData.taxRate} onChange={(v) => updateField("taxRate", v)} placeholder="e.g. 3" />
-                  {/* Always shown (client follow-up: constant, not hidden). Calculated when the active Type of Cover's
-                      fields already have their own Tax breakdown (H&M+IV, LoH, P&I, Strike & Delay, Extended Covers);
-                      manual entry for War Risk (no Tax/Total in the source workbook) or no Type of Cover selected. */}
-                  {isV2 && groupHasOwnTaxAndTotal ? (
-                    <CalculatedField label="Tax Amount" value={calcTaxAmount} currency={formData.currency} formula="= sum of the active Type of Cover's Tax field(s)" />
-                  ) : (
-                    <CurrencyInput label="Tax Amount" value={formData.taxAmount} onChange={(v) => updateField("taxAmount", v)} currency={formData.currency} />
-                  )}
-                  <div className="col-span-2">
-                    {isV2 && groupHasOwnTaxAndTotal ? (
-                      <CalculatedField label="Total Premium Incl. Tax" value={calcTotalPremiumInclTax} currency={formData.currency} formula="= sum of the active Type of Cover's Total field(s)" />
-                    ) : (
-                      <CurrencyInput label="Total Premium Incl. Tax" value={formData.totalPremiumInclTax} onChange={(v) => updateField("totalPremiumInclTax", v)} currency={formData.currency} />
-                    )}
-                  </div>
-
-                  {/* Version 2.0 — dynamic per-cover-type fields (COEMS-21212, client follow-up: no
-                      grouping/collapsible UI — the fields for the selected Type of Cover simply appear
-                      here, directly under Premium Details. The 6-way grouping still exists in the code
-                      to decide WHICH fields to show for a given Type of Cover (reusing the same mapping
-                      as before); it's just no longer a visible accordion. */}
-                  {isV2 && activeFinancialsGroups.includes("hm") && (<>
-                    {primaryFinancialsGroup === "war" && (
-                      <p className="col-span-2 text-xs text-gray-400 italic -mb-2">
-                        War Risk premium is calculated from Sum Insured / IV Total above. Hull &amp; Machinery / Increased Value fields below are that cover's own details.
-                      </p>
-                    )}
-                    <CurrencyInput label="Disbursements" value={formData.hmDisbursements ?? 0} onChange={(v) => updateField("hmDisbursements", v)} currency={formData.currency} />
-                    <CurrencyInput label="Freight Total Loss" value={formData.hmFreightTotalLoss ?? 0} onChange={(v) => updateField("hmFreightTotalLoss", v)} currency={formData.currency} />
-                    <CurrencyInput label="Equipment (H&M)" value={formData.hmEquipment ?? 0} onChange={(v) => updateField("hmEquipment", v)} currency={formData.currency} />
-                    <CurrencyInput label="Freight All Risks" value={formData.hmFreightAllRisks ?? 0} onChange={(v) => updateField("hmFreightAllRisks", v)} currency={formData.currency} />
-                    <CurrencyInput label="IV Total" value={formData.hmIvTotal ?? 0} onChange={(v) => updateField("hmIvTotal", v)} currency={formData.currency} />
-                    <CurrencyInput label="AMD" value={formData.hmAmd ?? 0} onChange={(v) => updateField("hmAmd", v)} currency={formData.currency} />
-                    <div className="space-y-2">
-                      <Label>Leading H&M Underwriter</Label>
-                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.hmLeadingHmUnderwriter ?? ""} onChange={(e) => updateField("hmLeadingHmUnderwriter", e.target.value)} placeholder="e.g. Gard M&E" />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Leading IV Underwriter</Label>
-                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.hmLeadingIvUnderwriter ?? ""} onChange={(e) => updateField("hmLeadingIvUnderwriter", e.target.value)} placeholder="e.g. Gard M&E" />
-                    </div>
-                    <PercentInput label="H&M Rate (%)" value={formData.hmRate ?? 0} onChange={(v) => updateField("hmRate", v)} />
-                    <PercentInput label="IV Rate (%)" value={formData.hmIvRate ?? 0} onChange={(v) => updateField("hmIvRate", v)} />
-                    <CalculatedField label="H&M Premium" value={calcHmPremium} currency={formData.currency} formula="= ROUND(Sum Insured × H&M Rate %, 0)" />
-                    <CurrencyInput label="Upfront Performance Bonus (PB/CC)" value={formData.hmUpfrontPerformanceBonus ?? 0} onChange={(v) => updateField("hmUpfrontPerformanceBonus", v)} currency={formData.currency} />
-                    <CalculatedField label="H&M Premium Net of Upfront Performance Bonus" value={calcHmPremiumNetOfUpb} currency={formData.currency} formula="= H&M Premium − Upfront Performance Bonus (PB/CC)" />
-                    <CalculatedField label="IV Premium" value={calcIvPremium} currency={formData.currency} formula="= ROUND(IV Total × IV Rate %, 0)" />
-                    <CalculatedField label="Tax H&M" value={calcHmTax} currency={formData.currency} formula="= ROUND(H&M Premium Net of Upfront Performance Bonus × Tax Rate %, 2)" />
-                    <CalculatedField label="Tax IV" value={calcIvTax} currency={formData.currency} formula="= ROUND(IV Premium × Tax Rate %, 2)" />
-                    <CalculatedField label="Total Net Premium (H&M+IV)" value={calcHmTotalNetPremium} currency={formData.currency} formula="= H&M Premium Net of Upfront Performance Bonus + IV Premium" />
-                    {/* Total Gross Premium Incl. Tax (H&M+IV) is not shown separately — it's identical to
-                        the common Total Premium Incl. Tax field whenever H&M/IV is the only active cover. */}
-                  </>)}
-
-                  {isV2 && activeFinancialsGroups.includes("loh") && (<>
-                    <CalculatedField label="LoH Sum Insured" value={calcLohSumInsured} currency={formData.currency} formula="= 180 × Daily Indemnity (LoH)" />
-                    <div className="space-y-2">
-                      <Label>LoH Leading Underwriter</Label>
-                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.lohLeadingUnderwriter ?? ""} onChange={(e) => updateField("lohLeadingUnderwriter", e.target.value)} placeholder="e.g. Gard M&E" />
-                    </div>
-                    <PercentInput label="LoH Rate (%)" value={formData.lohRateNew ?? 0} onChange={(v) => updateField("lohRateNew", v)} />
-                    <CalculatedField label="LoH Premium" value={calcLohPremium} currency={formData.currency} formula="= ROUND(LoH Sum Insured × LoH Rate %, 0)" />
-                    {/* Tax (LoH) and Total Gross Premium Incl. Tax (LoH) are not shown separately — Loss of
-                        Hire is the only contributor when it's the active cover, so they're identical to the
-                        common Tax Amount / Total Premium Incl. Tax fields. */}
-                  </>)}
-
-                  {isV2 && activeFinancialsGroups.includes("war") && (<>
-                    {/* War H&M / War IV mirror Sum Insured / IV Total 1:1 in the source workbook. War TSI
-                        (their sum) is not shown separately — it's identical to the common Total Sum
-                        Insured (TSI) field whenever War Risk is the active cover. */}
-                    <CalculatedField label="War H&M (sum)" value={calcWarHm} currency={formData.currency} formula="= Sum Insured (mirror)" />
-                    <CalculatedField label="War IV (sum)" value={calcWarIv} currency={formData.currency} formula="= IV Total (mirror)" />
-                    <div className="space-y-2">
-                      <Label>War-Leading Underwriter</Label>
-                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.warLeadingUnderwriter ?? ""} onChange={(e) => updateField("warLeadingUnderwriter", e.target.value)} placeholder="e.g. NHC" />
-                    </div>
-                    <PercentInput label="War Rate (%)" value={formData.warRate ?? 0} onChange={(v) => updateField("warRate", v)} />
-                    <CurrencyInput label="War LoH Daily" value={formData.warLohDaily ?? 0} onChange={(v) => updateField("warLohDaily", v)} currency={formData.currency} />
-                    <div className="space-y-2">
-                      <Label>War LoH Basis</Label>
-                      <Input type="number" min={0} value={formData.warLohBasis ?? 0} onChange={(e) => updateField("warLohBasis", Number(e.target.value))} />
-                    </div>
-                    <CurrencyInput label="War LoH TSI" value={formData.warLohTsi ?? 0} onChange={(v) => updateField("warLohTsi", v)} currency={formData.currency} />
-                  </>)}
-
-                  {isV2 && activeFinancialsGroups.includes("pi") && (<>
-                    <div className="space-y-2">
-                      <Label>P&I Club</Label>
-                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.piClub ?? ""} onChange={(e) => updateField("piClub", e.target.value)} placeholder="e.g. Gard" />
-                    </div>
-                    <CurrencyInput label="Gross Premium P&I Incl. R/I" value={formData.piGrossPremiumInclRi ?? 0} onChange={(v) => updateField("piGrossPremiumInclRi", v)} currency={formData.currency} />
-                    {/* No Gross Tonnage (GT) field exists on the Insurance record yet, so this stays manual — flagged for follow-up */}
-                    <CurrencyInput label="Rate per GT Incl. R/I" value={formData.piRatePerGtInclRi ?? 0} onChange={(v) => updateField("piRatePerGtInclRi", v)} currency={formData.currency} />
-                    <CurrencyInput label="R/I (Reinsurance) Alone" value={formData.piRiAlone ?? 0} onChange={(v) => updateField("piRiAlone", v)} currency={formData.currency} />
-                    <CalculatedField label="10% OGD (Gard) / 10% PB (London)" value={calcPiOgdPb} currency={formData.currency} formula="= Gross Premium P&I Incl. R/I − Net Premium P&I" />
-                    <CalculatedField label="Net Premium P&I" value={calcPiNetPremium} currency={formData.currency} formula="= ROUND(Gross Premium P&I Incl. R/I × 0.9, 0)" />
-                    <CalculatedField label="Tax (P&I)" value={calcPiTax} currency={formData.currency} formula="= ROUND(Net Premium P&I × Tax Rate %, 2)" />
-                    <CalculatedField label="Total Premium Incl. Tax (P&I)" value={calcPiTotalPremiumInclTax} currency={formData.currency} formula="= Net Premium P&I + Tax (P&I)" />
-                    <CurrencyInput label="FD&D" value={formData.fdd ?? 0} onChange={(v) => updateField("fdd", v)} currency={formData.currency} />
-                    <CurrencyInput label="Premium FD&D" value={formData.fddPremium ?? 0} onChange={(v) => updateField("fddPremium", v)} currency={formData.currency} />
-                    <CalculatedField label="Tax (FD&D)" value={calcFddTax} currency={formData.currency} formula="= ROUND(Premium FD&D × Tax Rate %, 2)" />
-                    <CalculatedField label="Total (FD&D) - Total Gross Premium Incl. Tax" value={calcFddTotalGrossPremiumInclTax} currency={formData.currency} formula="= Premium FD&D + Tax (FD&D)" />
-                    <CurrencyInput label="C/L P&I" value={formData.clPi ?? 0} onChange={(v) => updateField("clPi", v)} currency={formData.currency} />
-                    <CurrencyInput label="Premium TCL P&I" value={formData.clPiPremium ?? 0} onChange={(v) => updateField("clPiPremium", v)} currency={formData.currency} />
-                    <CurrencyInput label="C/L FD&D" value={formData.clFdd ?? 0} onChange={(v) => updateField("clFdd", v)} currency={formData.currency} />
-                    <CurrencyInput label="Premium TCL FD&D" value={formData.clFddPremium ?? 0} onChange={(v) => updateField("clFddPremium", v)} currency={formData.currency} />
-                  </>)}
-
-                  {isV2 && activeFinancialsGroups.includes("sd") && (<>
-                    <div className="space-y-2">
-                      <Label>Insurer (Strike and Delay)</Label>
-                      <input className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" value={formData.sdInsurer ?? ""} onChange={(e) => updateField("sdInsurer", e.target.value)} placeholder="e.g. NorthStandard" />
-                    </div>
-                    <CurrencyInput label="Daily Entered Sum" value={formData.sdDailyEnteredSum ?? 0} onChange={(v) => updateField("sdDailyEnteredSum", v)} currency={formData.currency} />
-                    <CurrencyInput label="Rate (Strike and Delay)" value={formData.sdRate ?? 0} onChange={(v) => updateField("sdRate", v)} currency={formData.currency} />
-                    <CalculatedField label="Premium (Strike and Delay)" value={calcSdPremium} currency={formData.currency} formula="= ROUND(Daily Entered Sum × Rate (Strike and Delay), 2)" />
-                    <CalculatedField label="Upfront NCB 10%" value={calcSdUpfrontNcb} currency={formData.currency} formula="= ROUND(Premium (Strike and Delay) × 10%, 2)" />
-                    <CalculatedField label="Premium Net of NCB" value={calcSdPremiumNetOfNcb} currency={formData.currency} formula="= Premium (Strike and Delay) − Upfront NCB 10%" />
-                    {/* Tax (Strike and Delay) and Premium Incl. Tax (Strike and Delay) are not shown
-                        separately — Strike and Delay is the only contributor when it's the active cover, so
-                        they're identical to the common Tax Amount / Total Premium Incl. Tax fields. */}
-                  </>)}
-
-                  {/* Replaces the old "Total insurance costs (rollup)" fields — those summed across all
-                      6 groups, which only made sense in the source Excel where one sheet tracks a
-                      vessel's entire multi-cover-type program side by side. Here one record = one Type
-                      of Cover, so a cross-group sum is meaningless; only the ECL/CCC/ECC cost figure
-                      (never a sum of other groups) carries over. */}
-                  {isV2 && activeFinancialsGroups.includes("ext") && (<>
-                    {/* References an external, non-vessel workbook in the source sheet — cannot be derived here, stays manual */}
-                    <CurrencyInput label="Cost of Extended Covers (ECL/CCC), Excl. Tax" value={formData.costExtendedCoversExclTax ?? 0} onChange={(v) => updateField("costExtendedCoversExclTax", v)} currency={formData.currency} />
-                    {/* Cost of Extended Covers (ECL/CCC), Incl. Tax is not shown separately — Extended Covers
-                        is the only contributor when it's the active cover, so it's identical to the common
-                        Total Premium Incl. Tax field. */}
-                  </>)}
-                </div>
-              </div>
+              {!isV2 && legacyFinancialsJsx}
 
               {/* ── 3. Parties ──────────────────────────────────────────────── */}
               <div>
@@ -2121,10 +2283,12 @@ export function Insurance() {
                   {/* v2.0 — "Legal Entity" renamed Document Owner; it is the insured company (COEMS-26472 criteria 2 and 9) */}
                   {isV2 && (
                   <div className="space-y-2">
-                    <Label>Document Owner</Label>
-                    <Select value={formData.documentOwner ?? DOCUMENT_OWNERS[0]} onValueChange={(v) => updateField("documentOwner", v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                    <Label>Document Owner <span className="text-red-500">*</span></Label>
+                    <Select value={(formData.documentOwner ?? DOCUMENT_OWNERS[0]) || "none"} onValueChange={(v) => updateField("documentOwner", v === "none" ? "" : v)}>
+                      <SelectTrigger><SelectValue placeholder="Select document owner" /></SelectTrigger>
                       <SelectContent>
+                        {/* Mandatory (QA point 5): it can be changed in the Edit overlay but not emptied */}
+                        {!editingId && <SelectItem value="none">Select document owner</SelectItem>}
                         {DOCUMENT_OWNERS.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
                       </SelectContent>
                     </Select>
@@ -2142,7 +2306,20 @@ export function Insurance() {
                 </div>
               </div>
 
+              {/* v2.0 — New Insurance overlay: the Financials section is at the end of the form, after General (COEMS-26474 criterion 1) */}
+              {isV2 && !editingId && (
+                <div>
+                  <SectionHeader>Financials</SectionHeader>
+                  {renderFinancials()}
+                </div>
+              )}
+
             </div>
+            )}
+
+            {/* v2.0 — Edit overlay: Financials tab, after Overview (COEMS-26474 criteria 1 and 2) */}
+            {isV2 && editingId && activeOverlayTab === "Financials" && (
+              <div>{renderFinancials()}</div>
             )}
 
             {editingId && activeOverlayTab === "Legal Review" && (
@@ -2165,7 +2342,7 @@ export function Insurance() {
           </div>
 
           {/* ── Footer ─────────────────────────────────────────────────────── */}
-          {(!editingId || activeOverlayTab === "Overview") && (
+          {(!editingId || activeOverlayTab === "Overview" || (isV2 && activeOverlayTab === "Financials")) && (
             <div className="p-4 border-t border-gray-200 bg-gray-50 flex items-center shrink-0 justify-end gap-2">
               {isV2 && !canSave && (
                 <p className="mr-auto text-xs text-amber-600">
@@ -2189,6 +2366,22 @@ export function Insurance() {
         </SheetContent>
       </Sheet>
 
+      {/* v2.0 — Changing the Type of Cover after Financials values were entered (COEMS-26474 criterion 3) */}
+      {isV2 && (
+        <Dialog open={pendingCover !== null} onOpenChange={(o) => { if (!o) setPendingCover(null); }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Change the Type of Cover?</DialogTitle>
+              <DialogDescription>The Financials values of the former cover will be removed. Continue?</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setPendingCover(null)}>Cancel</Button>
+              <Button className="bg-blue-600 hover:bg-blue-700 text-white" onClick={() => { if (pendingCover) applyCover(pendingCover); setPendingCover(null); }}>Continue</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
       {/* v2.0 — View History of the open insurance */}
       {isV2 && (
         <HistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} entries={editingRecord?.history ?? []} />
@@ -2197,7 +2390,7 @@ export function Insurance() {
       {/* v2.0 — Duplicate Selected Insurance: confirmation (COEMS-26471 criterion 1) */}
       {isV2 && (
         <Dialog open={duplicateOpen} onOpenChange={setDuplicateOpen}>
-          <DialogContent className="max-w-2xl z-[60]">
+          <DialogContent className="max-w-2xl">
             <DialogHeader>
               <DialogTitle>Duplicate Selected Insurance</DialogTitle>
               <DialogDescription>
@@ -2218,7 +2411,7 @@ export function Insurance() {
                       <td className="px-3 py-2 font-medium">{formatInsuranceNo(p.policyNo, true)}</td>
                       <td className="px-3 py-2">{relatedToOf(p)}</td>
                       <td className="px-3 py-2">{vesselOf({ ...p, insuranceCategory: relatedToOf(p) }) || "—"}</td>
-                      <td className="px-3 py-2">{p.typeOfCover || "—"}</td>
+                      <td className="px-3 py-2">{coverV2(p.typeOfCover) || "—"}</td>
                     </tr>
                   ))}
                 </tbody>

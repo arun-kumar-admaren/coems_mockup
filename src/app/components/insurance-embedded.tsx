@@ -471,10 +471,11 @@ export function InsuranceEmbedded({ moduleType, moduleId }: InsuranceEmbeddedPro
                   <div className="text-gray-700 font-medium mt-0.5">{record.leadingInsurer || "—"}</div>
                 </div>
                 <div>
-                  <span className="text-gray-400">Limit of Liability</span>
+                  {/* v2.0: the card shows the Deductible in the place of Sum Insured (COEMS-26474 criterion 12) */}
+                  <span className="text-gray-400">{isV2 ? "Deductible" : "Limit of Liability"}</span>
                   <div className="text-gray-700 font-medium mt-0.5">
-                    {record.limitOfLiability
-                      ? `${record.limitOfLiability.toLocaleString()} ${record.currency}`
+                    {(isV2 ? record.deductible : record.limitOfLiability)
+                      ? `${(isV2 ? record.deductible : record.limitOfLiability).toLocaleString()} ${record.currency}`
                       : "—"}
                   </div>
                 </div>
